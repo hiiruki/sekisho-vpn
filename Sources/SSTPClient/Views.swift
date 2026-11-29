@@ -83,7 +83,7 @@ struct ContentView: View {
             .font(.callout)
 
             VStack(alignment: .leading, spacing: 6) {
-                Toggle("Connect automatically when not on a trusted Wi-Fi", isOn: $vpn.autoConnectUntrusted)
+                Toggle("Connect automatically when not on a trusted network", isOn: $vpn.autoConnectUntrusted)
                 if vpn.autoConnectUntrusted {
                     HStack {
                         TextField("Trusted Wi-Fi", text: $vpn.trustedNetworks, prompt: Text("Trusted Wi-Fi names, e.g. Office, Office-5G"))
@@ -92,7 +92,16 @@ struct ContentView: View {
                         }
                     }
                     .labelsHidden()
-                    if vpn.wifiNameHidden {
+                    TextField("Trusted host", text: $vpn.trustedHost, prompt: Text("or an internal host, e.g. intranet.hiiruki.moe"))
+                        .labelsHidden()
+                        .help("A host that answers only on the company's own network. When it is reachable without the VPN, you are there and Sekisho does not connect. Works on cable and without Location permission.")
+                    if let reachable = vpn.trustedHostReachable, let host = parseHostPort(vpn.trustedHost)?.host {
+                        Label(reachable ? "\(host) answers without the VPN: on the trusted network"
+                                        : "\(host) does not answer without the VPN: not on the trusted network",
+                              systemImage: reachable ? "checkmark.circle" : "network")
+                            .font(.caption).foregroundStyle(reachable ? .green : .secondary)
+                    }
+                    if vpn.wifiNameHidden, parseHostPort(vpn.trustedHost) == nil {
                         Text("macOS hides the Wi-Fi name, so this network is skipped. Allow Sekisho in System Settings → Privacy & Security → Location Services.")
                             .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }

@@ -15,7 +15,6 @@
 "Check for Updates…" = "アップデートを確認…";
 "Clear History" = "履歴を消去";
 "Connect Again" = "再接続";
-"Connect automatically when not on a trusted Wi-Fi" = "信頼済み Wi-Fi 以外では自動的に接続";
 "Connect or disconnect (%@ from any app)" = "接続または切断（どのアプリからでも %@）";
 "Connect or disconnect" = "接続または切断";
 "Connect to “%@”" = "“%@” に接続";
@@ -153,3 +152,9 @@
 "The server may have renewed its certificate, or someone may be posing as it. Trust the new one only if your VPN administrator confirms this fingerprint; it then replaces the pinned one." = "サーバが証明書を更新したか、誰かがサーバになりすましている可能性があります。VPN 管理者がこのフィンガープリントを確認した場合のみ新しい証明書を信頼してください。固定した証明書が置き換えられます。";
 "Routes from the server" = "サーバからの経路";
 "Split tunnel with the subnets and DNS suffix the server hands out, as Windows clients get them (Windows RRAS, SoftEther), plus any listed above. If the server sends none, only the listed ones go through the VPN." = "サーバが配布するサブネットと DNS サフィックス（Windows クライアントが受け取るものと同じ。Windows RRAS、SoftEther）に、上に記入したものを加えたスプリットトンネル。サーバが何も送らない場合は、記入したものだけが VPN を経由します。";
+"Connect automatically when not on a trusted network" = "信頼済みネットワーク以外では自動的に接続";
+"Trusted host" = "信頼するホスト";
+"or an internal host, e.g. intranet.hiiruki.moe" = "または社内ホスト（例: intranet.hiiruki.moe）";
+"A host that answers only on the company's own network. When it is reachable without the VPN, you are there and Sekisho does not connect. Works on cable and without Location permission." = "社内ネットワークでのみ応答するホスト。VPN なしで到達できれば社内にいると判断し、Sekisho は接続しません。有線 LAN でも、位置情報の許可なしでも動作します。";
+"%@ answers without the VPN: on the trusted network" = "%@ は VPN なしで応答: 信頼済みネットワーク上です";
+"%@ does not answer without the VPN: not on the trusted network" = "%@ は VPN なしでは応答なし: 信頼済みネットワーク外です";

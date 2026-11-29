@@ -12,7 +12,6 @@
 "Check for Updates…" = "Periksa Pembaruan…";
 "Clear History" = "Hapus Riwayat";
 "Connect" = "Sambungkan";
-"Connect automatically when not on a trusted Wi-Fi" = "Sambungkan otomatis saat tidak di Wi-Fi tepercaya";
 "Connect or disconnect (%@ from any app)" = "Sambungkan atau putuskan (%@ dari app mana pun)";
 "Connect or disconnect" = "Sambungkan atau putuskan";
 "Connect when the app starts" = "Sambungkan saat app dibuka";
@@ -153,3 +152,9 @@
 "The server may have renewed its certificate, or someone may be posing as it. Trust the new one only if your VPN administrator confirms this fingerprint; it then replaces the pinned one." = "Server mungkin memperbarui sertifikatnya, atau ada pihak yang menyamar sebagai server. Percayai yang baru hanya jika admin VPN mengonfirmasi fingerprint ini; sertifikat ini lalu menggantikan yang di-pin.";
 "Routes from the server" = "Rute dari server";
 "Split tunnel with the subnets and DNS suffix the server hands out, as Windows clients get them (Windows RRAS, SoftEther), plus any listed above. If the server sends none, only the listed ones go through the VPN." = "Split tunnel dengan subnet dan akhiran DNS yang dibagikan server, seperti yang diterima klien Windows (Windows RRAS, SoftEther), ditambah yang tertulis di atas. Kalau server tidak mengirim apa pun, hanya yang tertulis yang lewat VPN.";
+"Connect automatically when not on a trusted network" = "Sambungkan otomatis saat tidak di jaringan tepercaya";
+"Trusted host" = "Host tepercaya";
+"or an internal host, e.g. intranet.hiiruki.moe" = "atau host internal, mis. intranet.hiiruki.moe";
+"A host that answers only on the company's own network. When it is reachable without the VPN, you are there and Sekisho does not connect. Works on cable and without Location permission." = "Host yang hanya menjawab di jaringan kantor sendiri. Kalau bisa dijangkau tanpa VPN, berarti kamu sedang di sana dan Sekisho tidak menyambung. Berfungsi di kabel LAN dan tanpa izin Lokasi.";
+"%@ answers without the VPN: on the trusted network" = "%@ menjawab tanpa VPN: di jaringan tepercaya";
+"%@ does not answer without the VPN: not on the trusted network" = "%@ tidak menjawab tanpa VPN: tidak di jaringan tepercaya";

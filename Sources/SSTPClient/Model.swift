@@ -47,6 +47,20 @@ final class VPNModel: ObservableObject {
         }
     }
     @Published var trustedNetworks: String { didSet { defaults.set(trustedNetworks, forKey: "trustedNetworks") } }
+    /// An internal host that answers only on the company's own network: reachable without the VPN = trusted network,
+    /// with no Wi-Fi name (and so no Location permission) needed.
+    @Published var trustedHost: String {
+        didSet { // only shows whether it answers here; connecting is decided on the next network change
+            defaults.set(trustedHost, forKey: "trustedHost")
+            trustedHostReachable = nil
+            probeWork?.cancel()
+            let w = DispatchWorkItem { [weak self] in self?.showTrustedHostState() }
+            probeWork = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: w) // once typing pauses
+        }
+    }
+    private var probeWork: DispatchWorkItem?
+    @Published var trustedHostReachable: Bool? // last probe of trustedHost; nil = not probed on this network
     @Published var currentSSID: String?
     @Published var wifiNameHidden = false // on Wi-Fi, but macOS hides the name (no Location permission)
     @Published var sessions: [Session] = [] // kept by the helper, newest first
@@ -87,6 +101,7 @@ final class VPNModel: ObservableObject {
         connectOnLaunch = src.bool(forKey: "connectOnLaunch")
         autoConnectUntrusted = defaults.bool(forKey: "autoConnectUntrusted")
         trustedNetworks = defaults.string(forKey: "trustedNetworks") ?? ""
+        trustedHost = defaults.string(forKey: "trustedHost") ?? ""
         defaults.removeObject(forKey: "sessions") // 1.1 kept the history in the app; the helper keeps it now
         autoConnectPending = src.bool(forKey: "connectOnLaunch")
         saveProfiles(old: profiles) // persists migrated profiles here; passwords are already in the Keychain
@@ -558,19 +573,40 @@ final class VPNModel: ObservableObject {
     private func networkChanged() {
         currentSSID = network.ssid
         wifiNameHidden = network.onWiFi && network.ssid == nil
+        trustedHostReachable = nil
         autoConnectIfUntrusted()
     }
 
-    /// Connects once per newly joined network unless it is a trusted Wi-Fi, with the profile that lists this Wi-Fi, else
-    /// the selected one. A Wi-Fi whose name macOS hides is skipped (it may be a trusted one) and judged again when
-    /// Location permission reveals the name.
+    /// Connects once per newly joined network unless it is trusted (a trusted Wi-Fi name, or the trusted host answers
+    /// without the VPN), with the profile that lists this Wi-Fi, else the selected one. Without a trusted host, a Wi-Fi
+    /// whose name macOS hides is skipped (it may be a trusted one) and judged again when Location permission reveals it.
     private func autoConnectIfUntrusted() {
+        let probe = parseHostPort(trustedHost)
         guard autoConnectUntrusted, seenStatus, helperReachable, !helperOutdated, let key = network.key, key != handledNetwork,
-              !(network.onWiFi && network.ssid == nil) else { return }
+              probe != nil || !(network.onWiFi && network.ssid == nil) else { return }
         handledNetwork = key
         guard status.state == .disconnected, !trustedList.contains(network.ssid ?? "") else { return }
-        if let ssid = network.ssid, let p = profiles.first(where: { $0.wifiList.contains(ssid) }) { selectedID = p.id }
-        if canConnect { connect() }
+        func connectHere() {
+            guard network.key == key, status.state == .disconnected else { return } // moved on, or connected meanwhile
+            if let ssid = network.ssid, let p = profiles.first(where: { $0.wifiList.contains(ssid) }) { selectedID = p.id }
+            if canConnect { connect() }
+        }
+        guard let probe else { return connectHere() }
+        reachableDirectly(host: probe.host, port: probe.port) { [weak self] direct in
+            guard let self, self.network.key == key else { return }
+            self.trustedHostReachable = direct
+            if !direct { connectHere() } // answers directly: on the company network, no VPN needed
+        }
+    }
+
+    /// Whether the trusted host answers on this network without the VPN, for the window; it never connects.
+    private func showTrustedHostState() {
+        guard status.state == .disconnected, let p = parseHostPort(trustedHost) else { return }
+        let key = network.key
+        reachableDirectly(host: p.host, port: p.port) { [weak self] direct in
+            guard let self, self.network.key == key, self.status.state == .disconnected else { return }
+            self.trustedHostReachable = direct
+        }
     }
 
     func trustAndConnect(_ certificate: String) {

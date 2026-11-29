@@ -82,12 +82,7 @@ public struct Profile: Codable, Equatable, Identifiable {
     public var bypassSubnets: [String] { bypassList.compactMap(parseCIDR) }
     public var bypassHosts: [String] { bypassList.filter { parseCIDR($0) == nil } }
 
-    public var healthTarget: (host: String, port: UInt16)? {
-        let parts = healthCheck.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-        guard (1...2).contains(parts.count), isHostname(parts[0]) || parseCIDR(parts[0]) == parts[0] + "/32",
-              let port = parts.count == 2 ? UInt16(parts[1]) : 443, port > 0 else { return nil }
-        return (parts[0], port)
-    }
+    public var healthTarget: (host: String, port: UInt16)? { parseHostPort(healthCheck) }
 
     /// Checked by the root daemon (trust boundary): routes and domains end up in `route` and `scutil` input.
     public var problem: String? {
@@ -128,6 +123,14 @@ public func isDomainName(_ s: String) -> Bool {
 /// A domain name whose last label has a letter: "10.1.2" would otherwise pass and resolve as the address 10.1.0.2.
 public func isHostname(_ s: String) -> Bool {
     isDomainName(s) && s.split(separator: ".").last.map { $0.contains(where: \.isLetter) } == true
+}
+
+/// "host" or "host:port" (default 443): a hostname or an IPv4 address; nil if neither, or the port is invalid.
+public func parseHostPort(_ s: String) -> (host: String, port: UInt16)? {
+    let parts = s.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+    guard (1...2).contains(parts.count), isHostname(parts[0]) || parseCIDR(parts[0]) == parts[0] + "/32",
+          let port = parts.count == 2 ? UInt16(parts[1]) : 443, port > 0 else { return nil }
+    return (parts[0], port)
 }
 
 public enum State: String, Codable {

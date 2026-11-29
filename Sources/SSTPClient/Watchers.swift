@@ -63,6 +63,34 @@ final class HotKey {
     }
 }
 
+/// Whether `host:port` accepts a TCP connection within 3 s over the current network (asked while the VPN is down, so a
+/// company host answers only on the company's own network).
+func reachableDirectly(host: String, port: UInt16, done: @escaping @MainActor (Bool) -> Void) {
+    guard let p = NWEndpoint.Port(rawValue: port) else {
+        Task { @MainActor in done(false) }
+        return
+    }
+    let q = DispatchQueue(label: "sekisho.probe")
+    let c = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
+    var finished = false
+    let finish = { (ok: Bool) in
+        guard !finished else { return }
+        finished = true
+        c.stateUpdateHandler = nil // breaks the connection -> handler -> connection cycle
+        c.cancel()
+        Task { @MainActor in done(ok) }
+    }
+    c.stateUpdateHandler = { s in
+        switch s {
+        case .ready: finish(true)
+        case .failed, .waiting: finish(false)
+        default: break
+        }
+    }
+    c.start(queue: q)
+    q.asyncAfter(deadline: .now() + 3) { finish(false) }
+}
+
 /// The physical network the Mac is on, for auto-connect. The VPN's own utun interface is ignored, so connecting
 /// or disconnecting never looks like a network change. Callbacks arrive on the main queue.
 final class NetworkWatcher: NSObject, CLLocationManagerDelegate {
