@@ -200,10 +200,15 @@ func ack(xid: UInt32, _ options: [UInt8]) -> [UInt8] {
     return [0x45, 0, UInt8(n >> 8), UInt8(n & 0xFF), 0, 0, 0, 0, 64, 17, 0, 0, 10, 10, 5, 1, 10, 10, 5, 77] + udp
 }
 let gw: [UInt8] = [10, 10, 5, 1]
-let routes249: [UInt8] = [16, 10, 10] + gw + [20, 10, 20, 0x3F] + gw + [0] + gw + [32, 1, 2, 3, 4] + gw
-let domain15 = Array("corp.hiiruki.moe".utf8) + [0]
-let info = DHCP.parseAck(ack(xid: 0xA1B2C3D4, [249, UInt8(routes249.count)] + routes249 + [15, UInt8(domain15.count)] + domain15),
-                         xid: 0xA1B2C3D4)
+// built step by step: one long literal chain is too slow to type-check for Swift 6.1 (the macOS 15 runners)
+var routes249: [UInt8] = [16, 10, 10] + gw
+routes249 += [20, 10, 20, 0x3F] + gw
+routes249 += [0] + gw
+routes249 += [32, 1, 2, 3, 4] + gw
+let domain15: [UInt8] = Array("corp.hiiruki.moe".utf8) + [0]
+var options: [UInt8] = [249, UInt8(routes249.count)] + routes249
+options += [15, UInt8(domain15.count)] + domain15
+let info = DHCP.parseAck(ack(xid: 0xA1B2C3D4, options), xid: 0xA1B2C3D4)
 check(info == DHCP.Info(routes: ["10.10.0.0/16", "10.20.48.0/20", "1.2.3.4/32"], domain: "corp.hiiruki.moe"),
       "parsed \(String(describing: info))") // default route dropped, host bits cleared
 check(DHCP.parseAck(ack(xid: 1, [249, UInt8(routes249.count)] + routes249), xid: 0xA1B2C3D4) == nil, "other xid")
