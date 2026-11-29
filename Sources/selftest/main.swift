@@ -112,17 +112,17 @@ check([[10, 10, 5, 1], [172, 16, 0, 1], [172, 31, 9, 9], [192, 168, 1, 1], [100,
 check(![[8, 8, 8, 8], [172, 32, 0, 1], [172, 15, 0, 1], [100, 128, 0, 1], [192, 169, 0, 1]].contains(where: isPrivateIPv4))
 
 // Profile validation: values from the socket reach `route` argv and `scutil` stdin as root
-check(parseCIDR("192.168.212.0/24") == "192.168.212.0/24")
+check(parseCIDR("10.10.0.0/16") == "10.10.0.0/16")
 check(parseCIDR("10.1.2.3") == "10.1.2.3/32")
 check(["", "10.0.0.0/0", "10.0.0.0/33", "-net", "10.0.0/8", "10.0.0.0/8/1", "1.2.3.4/+", "::1"].allSatisfy { parseCIDR($0) == nil })
-check(isDomainName("collega.co.id") && isDomainName("a-b.example"))
+check(isDomainName("hiiruki.moe") && isDomainName("a-b.example"))
 check(!["", "-a.com", "a..b", "a.com\nremove State:/Network/Global/DNS", "a b", "ü.com", String(repeating: "a", count: 64) + ".com"]
         .contains(where: isDomainName))
 var profile = Profile()
-profile.server = "vpn.example.com"
+profile.server = "vpn.hiiruki.moe"
 check(profile.problem == nil && profile.isFullTunnel)
-profile.routes = "192.168.212.0/24, 10.0.0.0/8"
-profile.dnsDomains = "collega.co.id"
+profile.routes = "10.10.0.0/16, 172.16.0.0/12"
+profile.dnsDomains = "hiiruki.moe"
 check(profile.problem == nil && !profile.isFullTunnel && profile.routeList.count == 2)
 profile.dnsDomains = "x.com\nset State:/Network/Global/DNS"
 check(profile.problem != nil)
@@ -135,8 +135,8 @@ let old = try! JSONDecoder().decode(Profile.self, from: Data(#"{"name":"Old","se
 check(old.name == "Old" && old.port == 8783 && old.autoReconnect && !old.killSwitch && old.pinnedCert == nil)
 
 // Split tunnel accepts hostnames; an all-numeric name would resolve as an address, so it is rejected
-profile.routes = "192.168.212.0/24, intranet.example.com"
-check(profile.problem == nil && profile.routeSubnets == ["192.168.212.0/24"] && profile.routeHosts == ["intranet.example.com"])
+profile.routes = "10.10.0.0/16, intranet.hiiruki.moe"
+check(profile.problem == nil && profile.routeSubnets == ["10.10.0.0/16"] && profile.routeHosts == ["intranet.hiiruki.moe"])
 for bad in ["10.1.2", "intra_net.example", "-bad.example", "a.com;reboot"] {
     profile.routes = bad
     check(profile.problem != nil, bad)
@@ -180,7 +180,7 @@ for bad in ["10.1.2", "a.com;reboot", "10.0.0.0/33"] {
     profile.bypass = bad
     check(profile.problem != nil, bad)
 }
-profile.routes = "192.168.212.0/24"
+profile.routes = "10.10.0.0/16"
 profile.bypass = "a.com;reboot" // ignored in split tunnel, where everything else already bypasses the VPN
 check(profile.bypassList.isEmpty && profile.problem == nil)
 profile.routes = ""

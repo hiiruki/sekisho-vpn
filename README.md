@@ -109,8 +109,8 @@ force-push, tags cannot be moved or deleted.
 
 | Field | Meaning |
 |---|---|
-| Split tunnel | Empty: all traffic through the VPN. Otherwise subnets/IPs and hostnames, e.g. `192.168.212.0/24, intranet.collega.co.id`. Hostnames are resolved by the VPN's DNS (they are added to split DNS) and their addresses refreshed every 5 minutes |
-| DNS domains | Split tunnel only: domains resolved by the VPN's DNS, e.g. `collega.co.id`. Other names use your normal DNS |
+| Split tunnel | Empty: all traffic through the VPN. Otherwise subnets/IPs and hostnames, e.g. `10.10.0.0/16, intranet.hiiruki.moe`. Hostnames are resolved by the VPN's DNS (they are added to split DNS) and their addresses refreshed every 5 minutes |
+| DNS domains | Split tunnel only: domains resolved by the VPN's DNS, e.g. `hiiruki.moe`. Other names use your normal DNS |
 | Bypass the VPN | Full tunnel only. Subnets or hostnames that keep using the normal network, e.g. for Discord or Zoom calls (SSTP runs over TCP, which voice and video handle badly). Hostnames are resolved and routed by address; services whose addresses change often need their subnets. Not together with the kill switch, which would block that traffic |
 | Kill switch | Full tunnel only. On a drop, traffic stays blocked (except the local network and the VPN server) until the VPN is back or you disconnect |
 | Reconnect automatically | Reconnects a session that was up and dropped. Wrong password or an untrusted certificate never retries |
@@ -119,6 +119,40 @@ force-push, tags cannot be moved or deleted.
 | Remember password | Off: the Keychain item is removed and the password is asked for on every connect |
 | Ask for a one-time code | Asks for a code on connect and sends it right after the password (RADIUS OTP). Automatic reconnects cannot reuse it, so they fail once the code has expired |
 | Auto-connect on Wi-Fi | Wi-Fi names (comma-separated) on which auto-connect uses this profile instead of the selected one |
+
+### Example: internal sites over the VPN, everything else direct
+
+With a full tunnel (Split tunnel empty), *everything* goes through the VPN, including Discord or Zoom voice, which
+then stutters or drops: SSTP runs over TCP, and voice wants UDP. If you only need the company's internal sites, send
+just those through the VPN and let the rest use your normal connection.
+
+1. Find where the internal site lives, while connected with your current (full tunnel) settings:
+
+   ```sh
+   dig +short intranet.hiiruki.moe     # e.g. 10.10.20.15: inside 10.10.0.0/16
+   ```
+
+   Ask your VPN administrator for the internal subnets if there are several.
+2. Disconnect, then fill in the profile:
+
+   | Field | Value |
+   |---|---|
+   | Server | `vpn.hiiruki.moe` |
+   | Username / Password | your VPN account |
+   | Split tunnel | `10.10.0.0/16` (the whole subnet), or just `intranet.hiiruki.moe` |
+   | DNS domains | `hiiruki.moe`, so internal names are answered by the company's DNS |
+   | Health check | `intranet.hiiruki.moe` (optional: shows ✓ when it is reachable) |
+
+3. Connect and check:
+
+   ```sh
+   route -n get intranet.hiiruki.moe | grep interface   # utunN: through the VPN
+   route -n get 1.1.1.1 | grep interface               # en0: your normal network
+   ```
+
+The internal site opens as before, and Discord, Zoom and everything else no longer pass through the VPN. Pick a subnet
+that does not overlap your home or office Wi-Fi (usually `192.168.0.x` or `192.168.1.x`). If your company requires
+all traffic through the VPN, keep the full tunnel and list the call service's subnets under **Bypass the VPN** instead.
 
 ## How it works
 

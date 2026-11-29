@@ -7,7 +7,7 @@ real VPN server, Wi-Fi changes or a person at the Mac is below: about 15 minutes
 |---|---|---|
 | 1 | Open the new version | **Update the helper?** appears once; after the admin prompt the window shows no helper banner |
 | 2 | Connect (full tunnel) | Notification *Connected to …*; latency in the window and menu bar; ↑/↓ speeds in the menu bar |
-| 3 | Split tunnel: `intranet.example.com` (an internal host), DNS domains empty; connect | Log `intranet.example.com → 10.…`; `route -n get intranet.example.com` shows `utunN`; `route -n get 1.1.1.1` shows your Wi-Fi; the internal site opens |
+| 3 | Split tunnel: an internal host such as `intranet.hiiruki.moe`, DNS domains empty; connect | Log `intranet.hiiruki.moe → 10.…`; `route -n get intranet.hiiruki.moe` shows `utunN`; `route -n get 1.1.1.1` shows your Wi-Fi; the internal site opens |
 | 4 | Health check: an internal `host:443` | ✓ in window and menu bar. Change it to `host:1`: ✗, and after ~90 s the log says *Health check failed* and it reconnects |
 | 5 | Full tunnel + kill switch; connect, then turn Wi-Fi off and on | While reconnecting: *Can't reach the VPN server…* with **Open Login Page**; clicking it opens captive.apple.com and shows *paused until …*; `sudo pfctl -a com.apple/sekisho.killswitch -sr` is empty until the VPN is back |
 | 6 | **Diagnostics…** | One `.log` with Status (including `certExpires`), profile, `netstat`, `scutil --dns`, `ifconfig`, log; `grep -i password` finds only the empty field |

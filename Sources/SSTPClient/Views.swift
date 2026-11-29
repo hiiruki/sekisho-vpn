@@ -111,7 +111,7 @@ struct ProfileForm: View {
     var body: some View {
         Form {
             TextField("Name", text: $p.name)
-            TextField("Server", text: $p.server, prompt: Text("vpn.example.com"))
+            TextField("Server", text: $p.server, prompt: Text("vpn.hiiruki.moe"))
             TextField("Port", value: $p.port, format: .number.grouping(.never))
             TextField("Username", text: $p.username)
             if p.savePassword { SecureField("Password", text: $p.password) }
@@ -122,9 +122,9 @@ struct ProfileForm: View {
             .help("Off: the password is asked for on every connect and never stored.")
             Toggle("Ask for a one-time code", isOn: $p.askCode)
                 .help("For servers that expect a code from an authenticator app right after the password. Automatic reconnects cannot reuse the code.")
-            TextField("Split tunnel", text: $p.routes, prompt: Text("empty = all traffic; or 192.168.212.0/24, intranet.example.com"))
+            TextField("Split tunnel", text: $p.routes, prompt: Text("empty = all traffic; or 10.10.0.0/16, intranet.hiiruki.moe"))
                 .help("Subnets or hostnames to send through the VPN. Hostnames are resolved by the VPN's DNS and refreshed every 5 minutes.")
-            TextField("DNS domains", text: $p.dnsDomains, prompt: Text(p.isFullTunnel ? "all DNS uses the VPN" : "e.g. collega.co.id"))
+            TextField("DNS domains", text: $p.dnsDomains, prompt: Text(p.isFullTunnel ? "all DNS uses the VPN" : "e.g. hiiruki.moe"))
                 .disabled(p.isFullTunnel)
             TextField("Bypass the VPN", text: $p.bypass, prompt: Text(p.isFullTunnel ? "optional: 162.159.128.0/19, zoom.us" : "full tunnel only"))
                 .disabled(!p.isFullTunnel)
@@ -135,7 +135,7 @@ struct ProfileForm: View {
             Toggle("Reconnect automatically", isOn: $p.autoReconnect)
             TextField("Auto-connect on Wi-Fi", text: $p.wifiNetworks, prompt: Text("optional: Home, iPhone"))
                 .help("With Connect automatically on, joining one of these Wi-Fi networks (comma-separated) uses this profile; elsewhere the selected profile is used.")
-            TextField("Health check", text: $p.healthCheck, prompt: Text("optional: intranet.example.com or host:8080"))
+            TextField("Health check", text: $p.healthCheck, prompt: Text("optional: intranet.hiiruki.moe or host:8080"))
                 .help("An internal host that must accept connections through the VPN. Checked every 30 s; after 90 s unreachable the VPN reconnects (with Reconnect automatically).")
             if let pin = p.pinnedCert {
                 LabeledContent("Pinned certificate") {

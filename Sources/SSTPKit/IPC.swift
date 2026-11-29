@@ -16,10 +16,10 @@ public struct Profile: Codable, Equatable, Identifiable {
     public var password = "" // travels to the daemon only; the GUI stores it in the Keychain
     /// SHA-256 (hex) of a server certificate the user chose to trust although macOS does not (pinned: others are refused).
     public var pinnedCert: String?
-    /// Split tunnel: subnets or hostnames sent through the VPN ("192.168.212.0/24, intranet.example.com"). Empty = all traffic.
+    /// Split tunnel: subnets or hostnames sent through the VPN ("10.10.0.0/16, intranet.hiiruki.moe"). Empty = all traffic.
     /// Hostnames are resolved by the VPN's DNS and routed by address.
     public var routes = ""
-    /// Split DNS (split tunnel only): domains answered by the VPN's DNS servers ("collega.co.id").
+    /// Split DNS (split tunnel only): domains answered by the VPN's DNS servers ("hiiruki.moe").
     public var dnsDomains = ""
     public var killSwitch = false // full tunnel only
     public var autoReconnect = true
