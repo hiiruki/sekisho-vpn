@@ -30,10 +30,10 @@ Command Line Tools and Swift Package Manager are enough.
 
 - **SSTP** over TLS 1.2+ with **MS-CHAPv2** and SSTP crypto binding (works with Windows RRAS / SSTP servers)
 - **Profiles**: several servers; passwords in the macOS Keychain, or asked for on every connect; optional **one-time code** (password + OTP for RADIUS servers)
-- **Full tunnel** (all traffic) or **split tunnel** (only listed subnets or hostnames) with **split DNS** (only listed domains)
+- **Full tunnel** (all traffic) or **split tunnel** (only listed subnets or hostnames, or the **routes the server hands out**, as Windows clients get them) with **split DNS** (only listed domains)
 - **Kill switch** (full tunnel): blocks internet while the VPN is down, including during reconnects; can be paused for 2 minutes so a hotel or café Wi-Fi login page can load
 - **Auto-reconnect** after drops, sleep/wake or network changes (backoff 2 s → 60 s)
-- **Certificate pinning** for servers whose certificate macOS does not trust (self-signed / private CA), and a warning 14 days before the server certificate expires
+- **Certificate pinning** for servers whose certificate macOS does not trust (self-signed / private CA), or **always** (only the pinned certificate, whatever macOS trusts), and a warning 14 days before the server certificate expires
 - **Health check**: an internal host that must be reachable through the VPN; the session reconnects when it is not
 - **IPv6 leak protection** in full-tunnel mode
 - **Live logs** (copy all, export to a `.log` file), **speed** and totals, **latency** to the server, a 60-second **speed chart**, connection **duration**, **session history** (kept by the helper, so also while the app is closed; export as CSV)
@@ -43,7 +43,7 @@ Command Line Tools and Swift Package Manager are enough.
 - **Menu bar**: fixed-width ↑/↓ speed readout, its own icons for connecting and for a kill switch holding the internet, connect/disconnect per profile, **switch profiles** while connected; a **global shortcut** (⌃⌥⌘V, can be changed or turned off) toggles the VPN from any app
 - **No tunnel left behind**: Quit and ⌘Q disconnect first; if the app crashes or is force-quit, the helper disconnects after 30 s without an app; logging out or switching to another user disconnects too
 - **Bypass the VPN** (full tunnel): subnets or hostnames that keep using the normal network, e.g. for voice and video calls that stutter over SSTP
-- **Auto-connect** whenever the Mac is not on a trusted Wi-Fi, with a **profile per Wi-Fi** if you like (needs Location permission: macOS hides Wi-Fi names otherwise)
+- **Auto-connect** whenever the Mac is not on a trusted network: a trusted Wi-Fi name (needs Location permission: macOS hides Wi-Fi names otherwise) or an internal **trusted host** that answers only there (also on cable, no permission needed), with a **profile per Wi-Fi** if you like
 - **Notifications** for connected, connection lost, reconnected, disconnected and failed connections, with **Connect Again** and **Open Login Page** buttons; **launch at login**; **connect when the app starts**
 - **Updates** through Sparkle from GitHub Releases (**Sekisho → Check for Updates…**); **Uninstall Helper…** in the same menu
 - **English, Bahasa Indonesia and Japanese** (follows the system language, or set it per app in System Settings → General → Language & Region)
@@ -118,11 +118,13 @@ force-push, tags cannot be moved or deleted.
 | Field | Meaning |
 |---|---|
 | Split tunnel | Empty: all traffic through the VPN. Otherwise subnets/IPs and hostnames, e.g. `10.10.0.0/16, intranet.hiiruki.moe`. Hostnames are resolved by the VPN's DNS (they are added to split DNS) and their addresses refreshed every 5 minutes |
+| Routes from the server | Split tunnel with the subnets and DNS suffix the server hands out over DHCP (DHCPINFORM through the tunnel, as Windows does; Windows RRAS and SoftEther answer), plus any listed under Split tunnel. No answer within 4 s: only the listed ones. Check the log for *Server routes: …* |
 | DNS domains | Split tunnel only: domains resolved by the VPN's DNS, e.g. `hiiruki.moe`. Other names use your normal DNS |
 | Bypass the VPN | Full tunnel only. Subnets or hostnames that keep using the normal network, e.g. for Discord or Zoom calls (SSTP runs over TCP, which voice and video handle badly). Hostnames are resolved and routed by address; services whose addresses change often need their subnets. Not together with the kill switch, which would block that traffic |
 | Kill switch | Full tunnel only. On a drop, traffic stays blocked (except the local network and the VPN server) until the VPN is back or you disconnect |
 | Reconnect automatically | Reconnects a session that was up and dropped. Wrong password or an untrusted certificate never retries |
 | Pinned certificate | Set by **Trust This Certificate and Connect**. Compare the fingerprint with your administrator first |
+| Always pin the server certificate | Only the pinned certificate is accepted, even when macOS trusts another one (a misused CA, a TLS-inspecting proxy). With nothing pinned, the next connection's certificate is pinned. A renewed certificate is refused and offered for review |
 | Health check | Optional `host` or `host:port` (default 443) inside the network. Checked every 30 s over TCP; unreachable for 90 s reconnects (with Reconnect automatically). In split tunnel, list the host under Split tunnel too |
 | Remember password | Off: the Keychain item is removed and the password is asked for on every connect |
 | Ask for a one-time code | Asks for a code on connect and sends it right after the password (RADIUS OTP). Automatic reconnects cannot reuse it, so they fail once the code has expired |
@@ -140,7 +142,8 @@ just those through the VPN and let the rest use your normal connection.
    dig +short intranet.hiiruki.moe     # e.g. 10.10.20.15: inside 10.10.0.0/16
    ```
 
-   Ask your VPN administrator for the internal subnets if there are several.
+   Ask your VPN administrator for the internal subnets if there are several. Or turn on **Routes from the server**: if
+   the server hands them out (as Windows RRAS does for Windows clients), you need not look them up at all.
 2. Disconnect, then fill in the profile:
 
    | Field | Value |
