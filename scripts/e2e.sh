@@ -79,9 +79,19 @@ send({"cmd": "connect", "profile": dict(profile, pinnedCert="00" * 32)})
 st = wait(lambda st: st["state"] == "disconnected" and st.get("message"), 60)
 check("does not match the pinned certificate" in st["message"], "wrong pin refused: " + st["message"])
 
-send({"cmd": "connect", "profile": profile})
-st = wait(lambda st: st["state"] == "connected" or (st["state"] == "disconnected" and st.get("message")), 60)
-check(st["state"] == "connected", "connected: " + st.get("message", ""))
+def connect(p, what):
+    # SoftEther on the runners now and then never answers PPP authentication; a second attempt gets through
+    for attempt in (1, 2):
+        send({"cmd": "connect", "profile": p})
+        st = wait(lambda st: st["state"] == "connected" or (st["state"] == "disconnected" and st.get("message")), 70)
+        if st["state"] == "connected" or "timed out" not in st.get("message", "") or attempt == 2:
+            break
+        print("  (server did not answer, retrying once: " + st["message"] + ")")
+        time.sleep(3)
+    check(st["state"] == "connected", what + ": " + st.get("message", ""))
+    return st
+
+st = connect(profile, "connected")
 ip, ifname = st["localIP"], st["interface"]
 check(ip.startswith("192.168.30."), f"address {ip} from SecureNAT")
 check(f"interface: {ifname}" in out("route", "-n", "get", "192.168.30.1"), f"subnet route via {ifname}")
@@ -106,9 +116,8 @@ h = json.load(open("/var/db/sekisho.sessions.json"))
 check(h and h[0]["profile"] == "e2e" and not h[0]["dropped"], "session recorded as disconnected")
 
 # Routes from the server: split tunnel with the subnet SoftEther's DHCP pushes, nothing listed in the profile
-send({"cmd": "connect", "profile": dict(profile, routes="", healthCheck="", serverRoutes=True)})
-st = wait(lambda st: st["state"] == "connected" or (st["state"] == "disconnected" and st.get("message")), 60)
-check(st["state"] == "connected", "connected with server routes: " + st.get("message", ""))
+time.sleep(2)
+st = connect(dict(profile, routes="", healthCheck="", serverRoutes=True), "connected with server routes")
 ifname = st["interface"]
 check(f"interface: {ifname}" in out("route", "-n", "get", "10.123.4.5"), f"pushed 10.123.0.0/16 routed via {ifname}")
 check(f"interface: {ifname}" not in out("route", "-n", "get", "1.1.1.1"), "everything else outside the tunnel")
@@ -116,8 +125,8 @@ send({"cmd": "disconnect"})
 wait(lambda st: st["state"] == "disconnected", 15)
 
 # the app crashes or is force-quit: the socket closes without a disconnect, and the helper must not leave the tunnel up
-send({"cmd": "connect", "profile": profile})
-st = wait(lambda st: st["state"] == "connected", 60)
+time.sleep(2)  # as a person would: SoftEther is slow to take a new session right after the last one ended
+st = connect(profile, "connected again")
 ifname = st["interface"]
 f.close(); s.close()
 time.sleep(40)  # 30 s grace for a restarting app
