@@ -97,6 +97,14 @@ It uses two secrets of the `release` environment, which only jobs for `v*` tags 
 signature as local ones) and `SPARKLE_ED_KEY` (the EdDSA private key; public half `SUPublicEDKey` in `build-app.sh`).
 Keep an offline backup of both: without the Sparkle key, installed copies can no longer be updated.
 
+Each DMG also gets a [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations):
+proof that it was built by this repository's release workflow, from which commit, and not altered since. To check a
+downloaded DMG:
+
+```sh
+gh attestation verify Sekisho-1.6.0.dmg --repo hiiruki/sekisho-vpn
+```
+
 Every push to `main` and every pull request also runs `.github/workflows/e2e.yml`: a real SSTP tunnel against a
 SoftEther VPN Server on the runner (pinned certificate, crypto binding, MS-CHAPv2, routes, hostname routing, cleanup,
 session history) and the selftest, on macOS 15, macOS 26 and macOS 15 on Intel, where the universal app is also built

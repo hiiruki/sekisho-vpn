@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write     # build provenance: Sigstore signs with the workflow's identity
+  attestations: write
 
 jobs:
   release:
@@ -40,3 +42,10 @@ jobs:
         run: |
           printf %s "$SPARKLE_ED_KEY" > "$RUNNER_TEMP/sparkle.key"
           SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle.key" scripts/release.sh
+
+      - name: Build provenance for the DMG
+        # lets anyone check that a DMG was built by this workflow from a signed tag:
+        # gh attestation verify Sekisho-X.Y.Z.dmg --repo hiiruki/sekisho-vpn
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: build/release/*.dmg
