@@ -124,6 +124,8 @@ struct ProfileForm: View {
                 .help("For servers that expect a code from an authenticator app right after the password. Automatic reconnects cannot reuse the code.")
             TextField("Split tunnel", text: $p.routes, prompt: Text("empty = all traffic; or 10.10.0.0/16, intranet.hiiruki.moe"))
                 .help("Subnets or hostnames to send through the VPN. Hostnames are resolved by the VPN's DNS and refreshed every 5 minutes.")
+            Toggle("Routes from the server", isOn: $p.serverRoutes)
+                .help("Split tunnel with the subnets and DNS suffix the server hands out, as Windows clients get them (Windows RRAS, SoftEther), plus any listed above. If the server sends none, only the listed ones go through the VPN.")
             TextField("DNS domains", text: $p.dnsDomains, prompt: Text(p.isFullTunnel ? "all DNS uses the VPN" : "e.g. hiiruki.moe"))
                 .disabled(p.isFullTunnel)
             TextField("Bypass the VPN", text: $p.bypass, prompt: Text(p.isFullTunnel ? "optional: 162.159.128.0/19, zoom.us" : "full tunnel only"))

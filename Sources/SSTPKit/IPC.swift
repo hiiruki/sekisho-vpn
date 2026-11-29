@@ -19,6 +19,9 @@ public struct Profile: Codable, Equatable, Identifiable {
     /// Accept only the pinned certificate even when macOS trusts another one (a misused CA, a TLS-inspecting proxy).
     /// With no pin yet, the first certificate macOS trusts is pinned (trust on first use).
     public var alwaysPin = false
+    /// Split tunnel with the subnets (and DNS suffix) the server hands out over DHCP, as Windows clients get them,
+    /// plus any listed under Split tunnel.
+    public var serverRoutes = false
     /// Split tunnel: subnets or hostnames sent through the VPN ("10.10.0.0/16, intranet.hiiruki.moe"). Empty = all traffic.
     /// Hostnames are resolved by the VPN's DNS and routed by address.
     public var routes = ""
@@ -53,6 +56,7 @@ public struct Profile: Codable, Equatable, Identifiable {
         password = try c.decodeIfPresent(String.self, forKey: .password) ?? d.password
         pinnedCert = try c.decodeIfPresent(String.self, forKey: .pinnedCert)
         alwaysPin = try c.decodeIfPresent(Bool.self, forKey: .alwaysPin) ?? d.alwaysPin
+        serverRoutes = try c.decodeIfPresent(Bool.self, forKey: .serverRoutes) ?? d.serverRoutes
         routes = try c.decodeIfPresent(String.self, forKey: .routes) ?? d.routes
         dnsDomains = try c.decodeIfPresent(String.self, forKey: .dnsDomains) ?? d.dnsDomains
         killSwitch = try c.decodeIfPresent(Bool.self, forKey: .killSwitch) ?? d.killSwitch
@@ -73,7 +77,7 @@ public struct Profile: Codable, Equatable, Identifiable {
     public var routeSubnets: [String] { routeList.compactMap(parseCIDR) }
     public var routeHosts: [String] { routeList.filter { parseCIDR($0) == nil } }
     public var domainList: [String] { tokens(dnsDomains) }
-    public var isFullTunnel: Bool { routeList.isEmpty }
+    public var isFullTunnel: Bool { routeList.isEmpty && !serverRoutes }
     public var bypassList: [String] { isFullTunnel ? tokens(bypass) : [] } // split tunnel already leaves the rest out
     public var bypassSubnets: [String] { bypassList.compactMap(parseCIDR) }
     public var bypassHosts: [String] { bypassList.filter { parseCIDR($0) == nil } }

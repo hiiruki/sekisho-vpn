@@ -16,6 +16,10 @@ vpncmd /CMD ProtoOptionsGet SSTP
 vpncmd /ADMINHUB:DEFAULT /CMD UserCreate test /GROUP:none /REALNAME:none /NOTE:none
 vpncmd /ADMINHUB:DEFAULT /CMD UserPasswordSet test /PASSWORD:e2e-pass
 vpncmd /ADMINHUB:DEFAULT /CMD SecureNatEnable
+# routes and DNS suffix handed to VPN clients over DHCP, which "Routes from the server" picks up (DHCPINFORM)
+vpncmd /ADMINHUB:DEFAULT /CMD DhcpSet /START:192.168.30.10 /END:192.168.30.200 /MASK:255.255.255.0 /EXPIRE:7200 \
+  /GW:192.168.30.1 /DNS:192.168.30.1 /DNS2:none /DOMAIN:corp.hiiruki.moe /LOG:yes \
+  /PUSHROUTE:"10.123.0.0/255.255.0.0/192.168.30.1"
 PIN=$(openssl s_client -connect 127.0.0.1:443 </dev/null 2>/dev/null | openssl x509 -outform der | shasum -a 256 | cut -d' ' -f1)
 echo "server certificate SHA-256 $PIN"
 
@@ -100,6 +104,16 @@ check(ifname not in out("ifconfig", "-l").split(), f"{ifname} removed")
 check(f"interface: {ifname}" not in out("route", "-n", "get", "192.168.30.1"), "routes removed")
 h = json.load(open("/var/db/sekisho.sessions.json"))
 check(h and h[0]["profile"] == "e2e" and not h[0]["dropped"], "session recorded as disconnected")
+
+# Routes from the server: split tunnel with the subnet SoftEther's DHCP pushes, nothing listed in the profile
+send({"cmd": "connect", "profile": dict(profile, routes="", healthCheck="", serverRoutes=True)})
+st = wait(lambda st: st["state"] == "connected" or (st["state"] == "disconnected" and st.get("message")), 60)
+check(st["state"] == "connected", "connected with server routes: " + st.get("message", ""))
+ifname = st["interface"]
+check(f"interface: {ifname}" in out("route", "-n", "get", "10.123.4.5"), f"pushed 10.123.0.0/16 routed via {ifname}")
+check(f"interface: {ifname}" not in out("route", "-n", "get", "1.1.1.1"), "everything else outside the tunnel")
+send({"cmd": "disconnect"})
+wait(lambda st: st["state"] == "disconnected", 15)
 
 # the app crashes or is force-quit: the socket closes without a disconnect, and the helper must not leave the tunnel up
 send({"cmd": "connect", "profile": profile})

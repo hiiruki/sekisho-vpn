@@ -186,6 +186,31 @@ check(profile.bypassList.isEmpty && profile.problem == nil)
 profile.routes = ""
 profile.bypass = ""
 
+// Routes from the server: DHCPINFORM out, DHCPACK with classless routes and a domain back
+let inform = DHCP.inform(local: [10, 10, 5, 77], xid: 0xA1B2C3D4, mac: [2, 1, 2, 3, 4, 5])
+check(DHCP.checksum(Array(inform[0..<20])) == 0, "IPv4 header checksum")
+check(Array(inform[16..<20]) == [255, 255, 255, 255] && inform[9] == 17 && Array(inform[20..<24]) == [0, 68, 0, 67])
+func ack(xid: UInt32, _ options: [UInt8]) -> [UInt8] {
+    var d = [UInt8](repeating: 0, count: 236)
+    d[0] = 2
+    d.replaceSubrange(4..<8, with: [UInt8(xid >> 24), UInt8(xid >> 16 & 0xFF), UInt8(xid >> 8 & 0xFF), UInt8(xid & 0xFF)])
+    d += DHCP.magic + [53, 1, 5] + options + [255]
+    let udp: [UInt8] = [0, 67, 0, 68, UInt8((8 + d.count) >> 8), UInt8((8 + d.count) & 0xFF), 0, 0] + d
+    let n = 20 + udp.count
+    return [0x45, 0, UInt8(n >> 8), UInt8(n & 0xFF), 0, 0, 0, 0, 64, 17, 0, 0, 10, 10, 5, 1, 10, 10, 5, 77] + udp
+}
+let gw: [UInt8] = [10, 10, 5, 1]
+let routes249: [UInt8] = [16, 10, 10] + gw + [20, 10, 20, 0x3F] + gw + [0] + gw + [32, 1, 2, 3, 4] + gw
+let domain15 = Array("corp.hiiruki.moe".utf8) + [0]
+let info = DHCP.parseAck(ack(xid: 0xA1B2C3D4, [249, UInt8(routes249.count)] + routes249 + [15, UInt8(domain15.count)] + domain15),
+                         xid: 0xA1B2C3D4)
+check(info == DHCP.Info(routes: ["10.10.0.0/16", "10.20.48.0/20", "1.2.3.4/32"], domain: "corp.hiiruki.moe"),
+      "parsed \(String(describing: info))") // default route dropped, host bits cleared
+check(DHCP.parseAck(ack(xid: 1, [249, UInt8(routes249.count)] + routes249), xid: 0xA1B2C3D4) == nil, "other xid")
+let evil = Array("x.com\nset State:/Network/Global/DNS".utf8)
+check(DHCP.parseAck(ack(xid: 7, [15, UInt8(evil.count)] + evil), xid: 7)?.domain == nil, "domain injection")
+check(DHCP.classlessRoutes([33, 1, 2, 3, 4, 5] + gw).isEmpty && DHCP.classlessRoutes([24, 10, 0]).isEmpty, "malformed")
+
 // Server certificate expiry: notAfter Dec 27 22:48:23 2026 GMT
 let certDER = Data(base64Encoded: "MIIB/DCCAaICCQC4EwBrm+xH/TAKBggqhkjOPQQDAjAMMQowCAYDVQQDDAF0MB4XDTI2MTEyNzIyNDgyM1oXDTI2MTIyNzIyNDgyM1owDDEKMAgGA1UEAwwBdDCCAUswggEDBgcqhkjOPQIBMIH3AgEBMCwGByqGSM49AQECIQD/////AAAAAQAAAAAAAAAAAAAAAP///////////////zBbBCD/////AAAAAQAAAAAAAAAAAAAAAP///////////////AQgWsY12Ko6k+ez671VdpiGvGUdBrDMU7D2O848PifSYEsDFQDEnTYIhucEk2pmeOETnSa3gZ9+kARBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUCIQD/////AAAAAP//////////vOb6racXnoTzucrC/GMlUQIBAQNCAARMuSmp6Ix0ddOM8NSHhxHP0No3Qj78D2HtpvBjj+8TAJ76X5yWCoLj9Yi9o246GgGs3KQ6j3RUDBhQCJ52ai9VMAoGCCqGSM49BAMCA0gAMEUCIDECZXNAKxM3tGUndlab8WBNjDb9N+z+0NahLWQUJ1trAiEA/ina27JS1oKWOY3P8r1aPD9jLfI96n+GvDckAU9y18M=")!
 let testCert = SecCertificateCreateWithData(nil, certDER as CFData)!

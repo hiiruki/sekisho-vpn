@@ -47,6 +47,8 @@ public final class Tunnel {
     private var unresolvedHosts: Set<String> = [] // retried every tick: the VPN's DNS can be slow right after connecting
     private var resolving = false
     private var physicalVia: [String]? // `route` arguments for the normal network (the old gateway), for bypassed traffic
+    private var dhcpXid: UInt32? // DHCPINFORM waiting for its answer (routes from the server)
+    private var dhcpAnswer: ((DHCP.Info?) -> Void)?
     private var healthFailures = 0
 
     private static let serviceKey = "State:/Network/Service/Sekisho"
@@ -256,7 +258,7 @@ public final class Tunnel {
             self.send(SSTP.callConnected(nonce: self.nonce, cert: self.serverCert, bitmask: self.hashBitmask, hlak: hlak))
         }
         p.onUp = { [weak self] in self?.bringUp($0) }
-        p.onIP = { [weak self] in self?.writeUtun($0) }
+        p.onIP = { [weak self] in self?.receiveIP($0) }
         p.onFail = { [weak self] in self?.finish($0) }
         p.onAuthFailed = { [weak self] in self?.finish($0, retryable: false) }
         ppp = p
@@ -298,55 +300,117 @@ public final class Tunnel {
                 try? sys("/sbin/route", ["-n", "add", "-host", ip] + via, undo: ["-n", "delete", "-host", ip])
             }
 
-            if profile.isFullTunnel {
-                for net in ["0.0.0.0/1", "128.0.0.0/1"] { // beats the default route without replacing it
-                    try sys("/sbin/route", ["-n", "add", "-net", net, "-interface", name],
-                            undo: ["-n", "delete", "-net", net, "-interface", name])
-                }
-                // bypass: more specific than the two halves, so these leave through the normal network. One that
-                // fails (e.g. the LAN, which already has its own route) is logged and does not stop the connection.
-                for net in profile.bypassSubnets {
-                    guard let via = physicalVia else { log("No route outside the tunnel; \(net) is not bypassed"); continue }
-                    do {
-                        try sys("/sbin/route", ["-n", "add", "-net", net] + via, undo: ["-n", "delete", "-net", net])
-                    } catch {
-                        log("Bypass \(net) failed: \(error)")
-                    }
-                }
-                do { try PF.load(Self.ipv6Anchor, PF.blockIPv6, undo: undo) } catch { log("IPv6 leak protection failed: \(error)") }
-            } else {
-                for net in profile.routeSubnets {
-                    try sys("/sbin/route", ["-n", "add", "-net", net, "-interface", name],
-                            undo: ["-n", "delete", "-net", net, "-interface", name])
+            guard profile.serverRoutes else { return try configure(name: name, local: local, remote: remote, mtu: cfg.mtu, dns: dns, server: nil) }
+            askServerRoutes(local: cfg.local) { [weak self] info in
+                guard let self, !self.ended else { return }
+                do {
+                    try self.configure(name: name, local: local, remote: remote, mtu: cfg.mtu, dns: dns, server: info)
+                } catch {
+                    self.finish("Network setup failed: \(error)")
                 }
             }
-
-            try applyDNS(dns, interface: name, local: local)
-
-            let bypass = profile.bypassList.isEmpty ? "" : ", bypass: \(profile.bypassList.joined(separator: ", "))"
-            let mode = profile.isFullTunnel ? "all traffic" + bypass : "split: \(profile.routeList.joined(separator: ", "))"
-            log("\(name): \(local) → \(remote), mtu \(cfg.mtu), \(mode), DNS \(dnsApplied ? dns.joined(separator: ", ") : "unchanged")")
-
-            status.interface = name
-            status.localIP = local
-            status.dns = dnsApplied ? dns : []
-            status.since = Date().timeIntervalSince1970
-            set(.connected, "Connected")
-
-            let t = DispatchSource.makeTimerSource(queue: q)
-            t.schedule(deadline: .now() + 1, repeating: 1)
-            t.setEventHandler { [weak self] in self?.sampleRates() }
-            t.resume()
-            statsTimer = t
-            sendEcho() // a latency reading right away instead of after the first 10 s tick
-            routeHosts()
-            q.asyncAfter(deadline: .now() + 3) { [weak self] in self?.checkHealth() } // after hostname routes are in
         } catch {
             finish("Network setup failed: \(error)")
         }
     }
 
-    private func applyDNS(_ dns: [String], interface name: String, local: String) throws {
+    /// Routes, DNS and status for the tunnel that is up; `server` = what the server handed out over DHCP (nil when not
+    /// asked or no answer).
+    private func configure(name: String, local: String, remote: String, mtu: Int, dns: [String], server: DHCP.Info?) throws {
+        let fromServer = (server?.routes ?? []).filter { !profile.routeSubnets.contains($0) }
+        let domains = profile.domainList + (server?.domain.map { profile.domainList.contains($0) ? [] : [$0] } ?? [])
+        if profile.isFullTunnel {
+            for net in ["0.0.0.0/1", "128.0.0.0/1"] { // beats the default route without replacing it
+                try sys("/sbin/route", ["-n", "add", "-net", net, "-interface", name],
+                        undo: ["-n", "delete", "-net", net, "-interface", name])
+            }
+            // bypass: more specific than the two halves, so these leave through the normal network. One that
+            // fails (e.g. the LAN, which already has its own route) is logged and does not stop the connection.
+            for net in profile.bypassSubnets {
+                guard let via = physicalVia else { log("No route outside the tunnel; \(net) is not bypassed"); continue }
+                do {
+                    try sys("/sbin/route", ["-n", "add", "-net", net] + via, undo: ["-n", "delete", "-net", net])
+                } catch {
+                    log("Bypass \(net) failed: \(error)")
+                }
+            }
+            do { try PF.load(Self.ipv6Anchor, PF.blockIPv6, undo: undo) } catch { log("IPv6 leak protection failed: \(error)") }
+        } else {
+            for net in profile.routeSubnets {
+                try sys("/sbin/route", ["-n", "add", "-net", net, "-interface", name],
+                        undo: ["-n", "delete", "-net", net, "-interface", name])
+            }
+            // the server's own subnets: one that cannot be added (it overlaps the local network) is logged and skipped
+            for net in fromServer {
+                do {
+                    try sys("/sbin/route", ["-n", "add", "-net", net, "-interface", name],
+                            undo: ["-n", "delete", "-net", net, "-interface", name])
+                } catch {
+                    log("Route \(net) from the server failed: \(error)")
+                }
+            }
+        }
+
+        try applyDNS(dns, domains: domains, interface: name, local: local)
+
+        let bypass = profile.bypassList.isEmpty ? "" : ", bypass: \(profile.bypassList.joined(separator: ", "))"
+        let split = profile.routeList + fromServer.map { "\($0) (server)" }
+        let mode = profile.isFullTunnel ? "all traffic" + bypass : "split: \(split.isEmpty ? "nothing" : split.joined(separator: ", "))"
+        log("\(name): \(local) → \(remote), mtu \(mtu), \(mode), DNS \(dnsApplied ? dns.joined(separator: ", ") : "unchanged")")
+
+        status.interface = name
+        status.localIP = local
+        status.dns = dnsApplied ? dns : []
+        status.since = Date().timeIntervalSince1970
+        set(.connected, "Connected")
+
+        let t = DispatchSource.makeTimerSource(queue: q)
+        t.schedule(deadline: .now() + 1, repeating: 1)
+        t.setEventHandler { [weak self] in self?.sampleRates() }
+        t.resume()
+        statsTimer = t
+        sendEcho() // a latency reading right away instead of after the first 10 s tick
+        routeHosts()
+        q.asyncAfter(deadline: .now() + 3) { [weak self] in self?.checkHealth() } // after hostname routes are in
+    }
+
+    /// DHCPINFORM over the tunnel; `done` gets the server's routes and domain, or nil after 4 s without an answer.
+    private func askServerRoutes(local: [UInt8], done: @escaping (DHCP.Info?) -> Void) {
+        let xid = UInt32.random(in: 1...UInt32.max)
+        var mac = (0..<6).map { _ in UInt8.random(in: 0...255) }
+        mac[0] = mac[0] & 0xFE | 0x02 // locally administered, unicast
+        let packet = DHCP.inform(local: local, xid: xid, mac: mac)
+        var answered = false
+        dhcpXid = xid
+        dhcpAnswer = { [weak self] info in
+            guard !answered else { return }
+            answered = true
+            self?.dhcpXid = nil
+            self?.dhcpAnswer = nil
+            if let info {
+                log("Server routes: \(info.routes.isEmpty ? "none" : info.routes.joined(separator: ", "))"
+                    + (info.domain.map { ", DNS suffix \($0)" } ?? ""))
+            } else {
+                log("The server did not answer the request for routes (DHCPINFORM)")
+            }
+            done(info)
+        }
+        log("Asking the server for routes")
+        ppp?.sendIP(packet)
+        q.asyncAfter(deadline: .now() + 1.5) { [weak self] in if !answered { self?.ppp?.sendIP(packet) } }
+        q.asyncAfter(deadline: .now() + 4) { [weak self] in self?.dhcpAnswer?(nil) }
+    }
+
+    /// IP from the server: the DHCP answer we are waiting for stays here, everything else goes to utun.
+    private func receiveIP(_ ip: [UInt8]) {
+        if let xid = dhcpXid, let info = DHCP.parseAck(ip, xid: xid) {
+            dhcpAnswer?(info)
+            return
+        }
+        writeUtun(ip)
+    }
+
+    private func applyDNS(_ dns: [String], domains: [String], interface name: String, local: String) throws {
         guard !dns.isEmpty else { return }
         let servers = "d.init\nd.add ServerAddresses * \(dns.joined(separator: " "))\n"
         let script: String
@@ -356,10 +420,10 @@ public final class Tunnel {
             script = servers + "set \(Self.serviceKey)/DNS\n"
                 + "d.init\nd.add Addresses * \(local)\nd.add SubnetMasks * 255.255.255.255\nd.add InterfaceName \(name)\n"
                 + "d.add Router \(local)\nd.add OverridePrimary # 1\nset \(Self.serviceKey)/IPv4\n"
-        } else if !(profile.domainList + profile.routeHosts).isEmpty {
+        } else if !(domains + profile.routeHosts).isEmpty {
             // split DNS: only these domains (and their subdomains) go to the VPN's DNS servers; split-tunnel hostnames
             // too, so they resolve to their internal addresses
-            script = servers + "d.add SupplementalMatchDomains * \((profile.domainList + profile.routeHosts).joined(separator: " "))\n"
+            script = servers + "d.add SupplementalMatchDomains * \((domains + profile.routeHosts).joined(separator: " "))\n"
                 + "d.add SupplementalMatchDomainsNoSearch # 1\nset \(Self.serviceKey)/DNS\n"
         } else {
             return // split tunnel without DNS domains: keep the system DNS
