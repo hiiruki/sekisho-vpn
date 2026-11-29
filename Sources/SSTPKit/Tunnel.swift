@@ -118,10 +118,16 @@ public final class Tunnel {
             let der = SecCertificateCopyData(leaf) as Data
             self.serverCert = Array(der) // the Crypto Binding needs the exact cert the server presented
             self.status.certExpires = certNotAfter(leaf)
-            SecTrustSetPolicies(t, SecPolicyCreateSSL(true, self.profile.server as CFString))
-            if SecTrustEvaluateWithError(t, nil) { return complete(true) }
             let fingerprint = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
             let pinned = self.profile.pinnedCert?.lowercased().replacingOccurrences(of: ":", with: "")
+            self.status.serverCert = fingerprint
+            if self.profile.alwaysPin, let pinned { // only the pinned certificate, even if macOS trusts another
+                if fingerprint == pinned { return complete(true) }
+                self.untrustedCert = fingerprint
+                return complete(false)
+            }
+            SecTrustSetPolicies(t, SecPolicyCreateSSL(true, self.profile.server as CFString))
+            if SecTrustEvaluateWithError(t, nil) { return complete(true) }
             if fingerprint == pinned { return complete(true) }
             self.untrustedCert = fingerprint
             complete(false)

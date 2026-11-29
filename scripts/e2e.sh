@@ -67,7 +67,14 @@ def check(ok, what):
 wait(lambda st: True, 10)  # first event: current status and log backlog
 profile = {
     "name": "e2e", "server": "127.0.0.1", "port": 443, "username": "test@DEFAULT", "password": "e2e-pass",
-    "pinnedCert": pin, "routes": "192.168.30.0/24, example.com", "healthCheck": "example.com:80", "autoReconnect": False}
+    "pinnedCert": pin, "routes": "192.168.30.0/24, example.com", "healthCheck": "example.com:80", "autoReconnect": False,
+    "alwaysPin": True}
+
+# Always pin: any other certificate is refused, whatever its trust
+send({"cmd": "connect", "profile": dict(profile, pinnedCert="00" * 32)})
+st = wait(lambda st: st["state"] == "disconnected" and st.get("message"), 60)
+check("does not match the pinned certificate" in st["message"], "wrong pin refused: " + st["message"])
+
 send({"cmd": "connect", "profile": profile})
 st = wait(lambda st: st["state"] == "connected" or (st["state"] == "disconnected" and st.get("message")), 60)
 check(st["state"] == "connected", "connected: " + st.get("message", ""))

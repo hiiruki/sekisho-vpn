@@ -137,6 +137,8 @@ struct ProfileForm: View {
                 .help("With Connect automatically on, joining one of these Wi-Fi networks (comma-separated) uses this profile; elsewhere the selected profile is used.")
             TextField("Health check", text: $p.healthCheck, prompt: Text("optional: intranet.hiiruki.moe or host:8080"))
                 .help("An internal host that must accept connections through the VPN. Checked every 30 s; after 90 s unreachable the VPN reconnects (with Reconnect automatically).")
+            Toggle("Always pin the server certificate", isOn: $p.alwaysPin)
+                .help("Accept only the pinned certificate, even when macOS trusts another one: a misused certificate authority or a TLS-inspecting proxy cannot pose as the server. With nothing pinned yet, the certificate of the next connection is pinned. When the server renews its certificate, Sekisho asks before trusting the new one.")
             if let pin = p.pinnedCert {
                 LabeledContent("Pinned certificate") {
                     HStack {
@@ -159,11 +161,14 @@ struct CertificatePrompt: View {
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 6) {
-                Label("macOS does not trust this server's certificate", systemImage: "exclamationmark.shield").bold()
+                Label(vpn.current.pinnedCert == nil ? "macOS does not trust this server's certificate" : "The server's certificate is not the pinned one",
+                      systemImage: "exclamationmark.shield").bold()
                 Text("SHA-256  " + fingerprint(sha256))
                     .font(.caption.monospaced()).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true) // the whole fingerprint must be comparable
-                Text("Trust it only if this fingerprint matches the one from your VPN administrator. It will be pinned: if the server later presents a different certificate, the connection is refused.")
+                Text(vpn.current.pinnedCert == nil
+                     ? "Trust it only if this fingerprint matches the one from your VPN administrator. It will be pinned: if the server later presents a different certificate, the connection is refused."
+                     : "The server may have renewed its certificate, or someone may be posing as it. Trust the new one only if your VPN administrator confirms this fingerprint; it then replaces the pinned one.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Trust This Certificate and Connect") { vpn.trustAndConnect(sha256) }
             }

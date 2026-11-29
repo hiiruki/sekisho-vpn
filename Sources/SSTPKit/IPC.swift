@@ -5,7 +5,7 @@ import Foundation
 
 public let daemonSocketPath = ProcessInfo.processInfo.environment["SSTPD_SOCKET"] ?? "/var/run/sekisho.sock"
 /// Bump when Event/Status or helper behavior change, so the GUI asks to update the installed helper.
-public let protocolVersion = 9
+public let protocolVersion = 10
 
 public struct Profile: Codable, Equatable, Identifiable {
     public var id = UUID()
@@ -16,6 +16,9 @@ public struct Profile: Codable, Equatable, Identifiable {
     public var password = "" // travels to the daemon only; the GUI stores it in the Keychain
     /// SHA-256 (hex) of a server certificate the user chose to trust although macOS does not (pinned: others are refused).
     public var pinnedCert: String?
+    /// Accept only the pinned certificate even when macOS trusts another one (a misused CA, a TLS-inspecting proxy).
+    /// With no pin yet, the first certificate macOS trusts is pinned (trust on first use).
+    public var alwaysPin = false
     /// Split tunnel: subnets or hostnames sent through the VPN ("10.10.0.0/16, intranet.hiiruki.moe"). Empty = all traffic.
     /// Hostnames are resolved by the VPN's DNS and routed by address.
     public var routes = ""
@@ -49,6 +52,7 @@ public struct Profile: Codable, Equatable, Identifiable {
         username = try c.decodeIfPresent(String.self, forKey: .username) ?? d.username
         password = try c.decodeIfPresent(String.self, forKey: .password) ?? d.password
         pinnedCert = try c.decodeIfPresent(String.self, forKey: .pinnedCert)
+        alwaysPin = try c.decodeIfPresent(Bool.self, forKey: .alwaysPin) ?? d.alwaysPin
         routes = try c.decodeIfPresent(String.self, forKey: .routes) ?? d.routes
         dnsDomains = try c.decodeIfPresent(String.self, forKey: .dnsDomains) ?? d.dnsDomains
         killSwitch = try c.decodeIfPresent(Bool.self, forKey: .killSwitch) ?? d.killSwitch
@@ -141,6 +145,7 @@ public struct Status: Codable, Equatable {
     public var reachable: Bool? // health check result; nil = none configured or not checked yet
     public var killSwitchPausedUntil: Double? // epoch seconds; kill switch off so a Wi-Fi login page can load
     public var certExpires: Double? // epoch seconds: notAfter of the server certificate
+    public var serverCert: String? // SHA-256 of the certificate this connection accepted, for "Always pin"
 
     public init() {}
 }

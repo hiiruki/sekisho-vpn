@@ -198,6 +198,11 @@ final class VPNModel: ObservableObject {
             if seenStatus { notifyTransition(from: status, to: s) }
             seenStatus = true
             status = s
+            // Always pin with no pin yet: the certificate macOS just trusted becomes the only one accepted (first use)
+            if s.state == .connected, let fp = s.serverCert,
+               let i = profiles.firstIndex(where: { $0.name == s.profileName && $0.alwaysPin && $0.pinnedCert == nil }) {
+                profiles[i].pinnedCert = fp
+            }
             if s.state == .connected, !certWarned, let w = certWarning { // once per session, not per reconnect
                 certWarned = true
                 notify(w, certAdvice, id: "cert")

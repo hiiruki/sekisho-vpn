@@ -147,3 +147,7 @@
 "optional: 162.159.128.0/19, zoom.us" = "任意: 162.159.128.0/19, zoom.us";
 "full tunnel only" = "フルトンネルのみ";
 "Full tunnel only: subnets or hostnames that keep using your normal network, e.g. for voice and video calls, which stutter over SSTP. Services whose addresses change often need their subnets. Not together with the kill switch." = "フルトンネルのみ: 通常のネットワークを使い続けるサブネットまたはホスト名（SSTP 経由では途切れやすい音声・ビデオ通話など）。アドレスが頻繁に変わるサービスはサブネットで指定してください。キルスイッチとは併用できません。";
+"Always pin the server certificate" = "サーバ証明書を常に固定";
+"Accept only the pinned certificate, even when macOS trusts another one: a misused certificate authority or a TLS-inspecting proxy cannot pose as the server. With nothing pinned yet, the certificate of the next connection is pinned. When the server renews its certificate, Sekisho asks before trusting the new one." = "macOS が別の証明書を信頼していても、固定した証明書だけを受け入れます。悪用された認証局や TLS を検査するプロキシがサーバになりすますことはできません。まだ何も固定していない場合は、次の接続の証明書を固定します。サーバが証明書を更新したときは、新しい証明書を信頼する前に確認します。";
+"The server's certificate is not the pinned one" = "サーバの証明書が固定したものと異なります";
+"The server may have renewed its certificate, or someone may be posing as it. Trust the new one only if your VPN administrator confirms this fingerprint; it then replaces the pinned one." = "サーバが証明書を更新したか、誰かがサーバになりすましている可能性があります。VPN 管理者がこのフィンガープリントを確認した場合のみ新しい証明書を信頼してください。固定した証明書が置き換えられます。";
