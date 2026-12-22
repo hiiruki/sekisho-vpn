@@ -65,7 +65,8 @@ the helper also removes the old one (`com.sstpvpn.sstpd`). Delete the old `SSTP 
 The app is signed with a local self-signed identity (`Sekisho Self-Signed`, created by `scripts/make-signing-identity.sh`
 on the first build in its own `~/Library/Keychains/sekisho-signing.keychain-db`) and is not notarized. On another Mac, Gatekeeper needs
 right-click → Open (or `xattr -dr com.apple.quarantine /Applications/Sekisho.app`). The stable identity keeps
-Keychain access and the helper's client check valid across builds; only the first switch from an older build asks again.
+the helper's client check valid across builds. Keychain access is not: without an Apple team ID, macOS ties saved passwords to one exact
+build, so the first connection after every update asks for access. Choose **Always Allow**.
 
 Other build entry points:
 

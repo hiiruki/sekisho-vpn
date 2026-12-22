@@ -36,6 +36,10 @@ final class VPNModel: ObservableObject {
     @Published var installError: String?
     @Published var profiles: [Profile] { didSet { saveProfiles(old: oldValue) } }
     @Published var selectedID: UUID { didSet { defaults.set(selectedID.uuidString, forKey: "selectedProfile") } }
+    /// Profiles with a password in the Keychain. It is read only on connect: after an update macOS asks for access first,
+    /// and asking at launch held back the window.
+    @Published private(set) var savedPasswords: Set<UUID> = []
+    @Published private var readingPassword = false
     @Published var connectOnLaunch: Bool { didSet { defaults.set(connectOnLaunch, forKey: "connectOnLaunch") } }
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var autoConnectUntrusted: Bool {
@@ -89,12 +93,9 @@ final class VPNModel: ObservableObject {
             p.name = p.server.isEmpty ? "VPN" : p.server
             p.port = UInt16(clamping: src.object(forKey: "port") as? Int ?? 443)
             p.username = src.string(forKey: "username") ?? ""
-            p.password = Keychain.get("password") ?? ""
+            p.password = (try? Keychain.get("password")) ?? ""
             ps = [p]
-            if !p.password.isEmpty { Keychain.set(p.id.uuidString, p.password) }
-            Keychain.delete("password")
-        } else {
-            for i in ps.indices { ps[i].password = Keychain.get(ps[i].id.uuidString) ?? "" }
+            if !p.password.isEmpty, Keychain.set(p.id.uuidString, p.password) { Keychain.delete("password") }
         }
         profiles = ps
         selectedID = src.string(forKey: "selectedProfile").flatMap(UUID.init).flatMap { id in ps.first { $0.id == id }?.id } ?? ps[0].id
@@ -104,6 +105,13 @@ final class VPNModel: ObservableObject {
         trustedHost = defaults.string(forKey: "trustedHost") ?? ""
         defaults.removeObject(forKey: "sessions") // 1.1 kept the history in the app; the helper keeps it now
         autoConnectPending = src.bool(forKey: "connectOnLaunch")
+        for p in ps {
+            if !p.savePassword {
+                Keychain.delete(p.id.uuidString) // up to 1.6, turning it off after an update left the item behind
+            } else if Keychain.has(p.id.uuidString) {
+                savedPasswords.insert(p.id)
+            }
+        }
         saveProfiles(old: profiles) // persists migrated profiles here; passwords are already in the Keychain
         defaults.set(selectedID.uuidString, forKey: "selectedProfile")
         defaults.set(connectOnLaunch, forKey: "connectOnLaunch")
@@ -158,9 +166,13 @@ final class VPNModel: ObservableObject {
         for p in profiles {
             let before = old.first { $0.id == p.id }
             if !p.savePassword {
-                if before?.savePassword != false { Keychain.delete(p.id.uuidString) }
-            } else if before?.password != p.password || before?.savePassword == false {
-                Keychain.set(p.id.uuidString, p.password)
+                if before?.savePassword != false { forgetPassword(p.id) }
+            } else if before?.password ?? "" != p.password { // typed: "" is also what an unread password looks like
+                if p.password.isEmpty {
+                    forgetPassword(p.id)
+                } else if Keychain.set(p.id.uuidString, p.password) {
+                    savedPasswords.insert(p.id)
+                }
             }
         }
         let stripped = profiles.map { p -> Profile in
@@ -169,6 +181,11 @@ final class VPNModel: ObservableObject {
             return p
         }
         defaults.set(try? JSONEncoder().encode(stripped), forKey: "profiles")
+    }
+
+    private func forgetPassword(_ id: UUID) {
+        Keychain.delete(id.uuidString)
+        savedPasswords.remove(id)
     }
 
     private var index: Int { profiles.firstIndex { $0.id == selectedID } ?? 0 }
@@ -188,7 +205,7 @@ final class VPNModel: ObservableObject {
 
     func removeCurrentProfile() {
         guard profiles.count > 1 else { return }
-        Keychain.delete(current.id.uuidString)
+        forgetPassword(current.id)
         profiles.remove(at: index)
         selectedID = profiles[0].id
     }
@@ -316,7 +333,7 @@ final class VPNModel: ObservableObject {
     // MARK: actions
 
     var busy: Bool { status.state != .disconnected }
-    var canConnect: Bool { helperReachable && !helperOutdated && current.problem == nil }
+    var canConnect: Bool { helperReachable && !helperOutdated && current.problem == nil && !readingPassword }
 
     var statusLine: String {
         guard helperReachable else { return String(localized: "Helper not running") }
@@ -329,7 +346,29 @@ final class VPNModel: ObservableObject {
     }
 
     func connect() {
-        var p = current
+        guard !readingPassword else { return } // macOS is still asking about the last one
+        installError = nil
+        let p = current
+        guard p.savePassword, p.password.isEmpty, savedPasswords.contains(p.id) else { return connect(p) }
+        readingPassword = true
+        Task {
+            // off the main thread: the window must not freeze while macOS asks for access
+            let saved = await Task.detached { Result { try Keychain.get(p.id.uuidString) } }.value
+            readingPassword = false
+            guard !busy else { return }
+            switch saved {
+            case .success(let password):
+                var p = p
+                p.password = password ?? ""
+                connect(p)
+            case .failure:
+                installError = String(localized: "macOS did not allow Sekisho to read the saved password. Connect again and choose Always Allow, or type the password again.")
+            }
+        }
+    }
+
+    private func connect(_ profile: Profile) {
+        var p = profile
         p.server = p.server.trimmingCharacters(in: .whitespaces)
         if !p.savePassword || p.askCode {
             guard let entered = askCredentials(p) else { return }

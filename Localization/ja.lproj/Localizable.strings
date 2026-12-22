@@ -78,6 +78,9 @@
 "Reconnect automatically" = "自動再接続";
 "Reconnected to %@" = "%@ に再接続しました";
 "Remember password" = "パスワードを保存";
+"saved in the Keychain" = "キーチェーンに保存済み";
+"Type a new password to replace the saved one." = "新しいパスワードを入力すると、保存済みのものを置き換えます。";
+"macOS did not allow Sekisho to read the saved password. Connect again and choose Always Allow, or type the password again." = "macOS が保存済みパスワードの読み取りを許可しませんでした。もう一度接続して「常に許可」を選ぶか、パスワードを入力し直してください。";
 "Remove this profile" = "このプロファイルを削除";
 "Round trip to the VPN server" = "VPN サーバまでの往復時間";
 "SSTP VPN client for macOS" = "macOS 用 SSTP VPN クライアント";

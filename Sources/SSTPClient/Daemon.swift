@@ -52,18 +52,30 @@ final class DaemonLink: @unchecked Sendable {
     }
 }
 
+/// Without an Apple team ID, macOS ties an item to the exact build that wrote it. Another build (every update) can see,
+/// overwrite and, by reference, delete it freely, but reading the secret makes macOS ask the user.
 enum Keychain {
+    struct Refused: Error {}
+
     private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.sstpvpn.client", // pre-rename name, kept so saved passwords stay readable
          kSecAttrAccount as String: account]
     }
 
-    static func get(_ account: String) -> String? {
+    /// Whether an item exists; never asks the user.
+    static func has(_ account: String) -> Bool {
+        SecItemCopyMatching(query(account) as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// nil without an item. Blocks while macOS asks the user for access; throws when that is refused.
+    static func get(_ account: String) throws -> String? {
         var q = query(account)
         q[kSecReturnData as String] = true
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let d = out as? Data else { throw Refused() }
         return String(data: d, encoding: .utf8)
     }
 
@@ -75,10 +87,10 @@ enum Keychain {
         SecKeychainItemDelete(item as! SecKeychainItem) // deprecated, but SecItemDelete refuses another build's items
     }
 
-    static func set(_ account: String, _ value: String) {
-        delete(account)
-        var q = query(account)
-        q[kSecValueData as String] = Data(value.utf8)
-        SecItemAdd(q as CFDictionary, nil)
+    static func set(_ account: String, _ value: String) -> Bool {
+        let data = [kSecValueData as String: Data(value.utf8)]
+        let status = SecItemUpdate(query(account) as CFDictionary, data as CFDictionary)
+        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        return SecItemAdd(query(account).merging(data) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 }
