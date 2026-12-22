@@ -68,7 +68,11 @@ enum Keychain {
     }
 
     static func delete(_ account: String) {
-        SecItemDelete(query(account) as CFDictionary)
+        var q = query(account)
+        q[kSecReturnRef as String] = true
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let item else { return }
+        SecKeychainItemDelete(item as! SecKeychainItem) // deprecated, but SecItemDelete refuses another build's items
     }
 
     static func set(_ account: String, _ value: String) {
