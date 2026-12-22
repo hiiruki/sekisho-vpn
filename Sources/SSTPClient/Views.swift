@@ -191,6 +191,11 @@ struct CertificatePrompt: View {
 struct TrafficView: View {
     @EnvironmentObject var vpn: VPNModel
 
+    private var timeRange: ClosedRange<Int> {
+        let last = vpn.history.last?.id ?? 1
+        return last - max(vpn.history.count - 1, 1)...last
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 18) {
@@ -211,6 +216,7 @@ struct TrafficView: View {
                 LineMark(x: .value("Time", s.id), y: .value("Speed", s.tx), series: .value("Direction", "Upload"))
                     .foregroundStyle(.green)
             }
+            .chartXScale(domain: timeRange) // the automatic one starts at 0, squeezing the line to the right as ids grow
             .chartXAxis(.hidden)
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
