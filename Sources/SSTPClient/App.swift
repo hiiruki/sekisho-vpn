@@ -10,7 +10,7 @@ struct SSTPClientApp: App {
 
     var body: some Scene {
         Window("Sekisho", id: "main") {
-            ContentView().environmentObject(vpn)
+            MainView().environmentObject(vpn)
         }
         .windowResizability(.contentSize)
 
@@ -30,6 +30,8 @@ struct SSTPClientApp: App {
                 Button("Uninstall Helper…") { vpn.uninstallHelper() }.disabled(!vpn.helperReachable)
             }
         }
+
+        Settings { SettingsView { updater.checkForUpdates(nil) }.environmentObject(vpn) }
 
         // a panel, not an NSMenu: the menu would be rebuilt every second (live speeds) and jump while open
         MenuBarExtra {

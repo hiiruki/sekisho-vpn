@@ -4,27 +4,20 @@ import SSTPKit
 
 // MARK: views
 
+/// The classic look, on every macOS: everything in one window. GlassView (Glass.swift) is the macOS 26+ one.
 struct ContentView: View {
     @EnvironmentObject var vpn: VPNModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !vpn.helperReachable || vpn.helperOutdated {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(vpn.helperOutdated
-                         ? "The installed root helper (sstpd) is older than this app. Update it to connect (this drops an active VPN)."
-                         : "The root helper (sstpd) is not running. It creates the VPN interface and needs an admin password to install once.")
-                        .font(.callout)
-                    Button(vpn.helperOutdated ? "Update Helper…" : "Install Helper…") { vpn.installHelper() }
-                }
-            }
-            if let e = vpn.installError { Text(e).font(.caption).foregroundStyle(.red) }
+            HelperNotice()
 
             HStack {
                 Picker("Profile", selection: $vpn.selectedID) {
                     ForEach(vpn.profiles) { p in Text(p.name.isEmpty ? p.server : p.name).tag(p.id) }
                 }
+                .fullWidthMenu()
                 Button { vpn.addProfile() } label: { Label("Add profile", systemImage: "plus").labelStyle(.iconOnly) }
                     .help("Add profile")
                 Button { vpn.removeCurrentProfile() } label: { Label("Remove this profile", systemImage: "minus").labelStyle(.iconOnly) }
@@ -40,7 +33,7 @@ struct ContentView: View {
             }
             .disabled(vpn.busy)
 
-            ProfileForm(p: vpn.currentBinding).disabled(vpn.busy)
+            ProfileForm(p: vpn.currentBinding, passwordSaved: vpn.savedPasswords.contains(vpn.selectedID)).disabled(vpn.busy)
 
             KillSwitchPauseBanner()
             CertExpiryWarning()
@@ -65,11 +58,10 @@ struct ContentView: View {
 
             if vpn.status.state == .connected { TrafficView() }
 
-            LogView(lines: vpn.logs, export: vpn.exportLogs, diagnostics: vpn.exportDiagnostics)
+            LogView()
 
             HStack(spacing: 20) {
-                Toggle("Launch at login", isOn: Binding(get: { vpn.launchAtLogin }, set: { vpn.setLaunchAtLogin($0) }))
-                Toggle("Connect when the app starts", isOn: $vpn.connectOnLaunch)
+                StartupToggles()
                 Spacer()
                 Button("Session History") { openWindow(id: "history") }
             }
@@ -83,29 +75,7 @@ struct ContentView: View {
             .font(.callout)
 
             VStack(alignment: .leading, spacing: 6) {
-                Toggle("Connect automatically when not on a trusted network", isOn: $vpn.autoConnectUntrusted)
-                if vpn.autoConnectUntrusted {
-                    HStack {
-                        TextField("Trusted Wi-Fi", text: $vpn.trustedNetworks, prompt: Text("Trusted Wi-Fi names, e.g. Office, Office-5G"))
-                        if let ssid = vpn.currentSSID, !vpn.trustedList.contains(ssid) {
-                            Button("Trust “\(ssid)”") { vpn.trustCurrentNetwork() }
-                        }
-                    }
-                    .labelsHidden()
-                    TextField("Trusted host", text: $vpn.trustedHost, prompt: Text("or an internal host, e.g. intranet.hiiruki.moe"))
-                        .labelsHidden()
-                        .help("A host that answers only on the company's own network. When it is reachable without the VPN, you are there and Sekisho does not connect. Works on cable and without Location permission.")
-                    if let reachable = vpn.trustedHostReachable, let host = parseHostPort(vpn.trustedHost)?.host {
-                        Label(reachable ? "\(host) answers without the VPN: on the trusted network"
-                                        : "\(host) does not answer without the VPN: not on the trusted network",
-                              systemImage: reachable ? "checkmark.circle" : "network")
-                            .font(.caption).foregroundStyle(reachable ? .green : .secondary)
-                    }
-                    if vpn.wifiNameHidden, parseHostPort(vpn.trustedHost) == nil {
-                        Text("macOS hides the Wi-Fi name, so this network is skipped. Allow Sekisho in System Settings → Privacy & Security → Location Services.")
-                            .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                AutoConnectOptions()
             }
             .font(.callout)
         }
@@ -114,54 +84,137 @@ struct ContentView: View {
     }
 }
 
+/// Installing or updating the root helper, and what went wrong with it.
+struct HelperNotice: View {
+    @EnvironmentObject var vpn: VPNModel
+
+    var body: some View {
+        if !vpn.helperReachable || vpn.helperOutdated {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(vpn.helperOutdated
+                     ? "The installed root helper (sstpd) is older than this app. Update it to connect (this drops an active VPN)."
+                     : "The root helper (sstpd) is not running. It creates the VPN interface and needs an admin password to install once.")
+                    .font(.callout)
+                Button(vpn.helperOutdated ? "Update Helper…" : "Install Helper…") { vpn.installHelper() }
+            }
+        }
+        if let e = vpn.installError { Text(e).font(.caption).foregroundStyle(.red) }
+    }
+}
+
+struct StartupToggles: View {
+    @EnvironmentObject var vpn: VPNModel
+
+    var body: some View {
+        Toggle("Launch at login", isOn: Binding(get: { vpn.launchAtLogin }, set: { vpn.setLaunchAtLogin($0) }))
+        Toggle("Connect when the app starts", isOn: $vpn.connectOnLaunch)
+    }
+}
+
+struct AutoConnectOptions: View {
+    @EnvironmentObject var vpn: VPNModel
+
+    var body: some View {
+        Toggle("Connect automatically when not on a trusted network", isOn: $vpn.autoConnectUntrusted)
+        if vpn.autoConnectUntrusted {
+            HStack {
+                TextField("Trusted Wi-Fi", text: $vpn.trustedNetworks, prompt: Text("Trusted Wi-Fi names, e.g. Office, Office-5G"))
+                if let ssid = vpn.currentSSID, !vpn.trustedList.contains(ssid) {
+                    Button("Trust “\(ssid)”") { vpn.trustCurrentNetwork() }
+                }
+            }
+            TextField("Trusted host", text: $vpn.trustedHost, prompt: Text("or an internal host, e.g. intranet.hiiruki.moe"))
+                .help("A host that answers only on the company's own network. When it is reachable without the VPN, you are there and Sekisho does not connect. Works on cable and without Location permission.")
+            if let reachable = vpn.trustedHostReachable, let host = parseHostPort(vpn.trustedHost)?.host {
+                Label(reachable ? "\(host) answers without the VPN: on the trusted network"
+                                : "\(host) does not answer without the VPN: not on the trusted network",
+                      systemImage: reachable ? "checkmark.circle" : "network")
+                    .font(.caption).foregroundStyle(reachable ? .green : .secondary)
+            }
+            if vpn.wifiNameHidden, parseHostPort(vpn.trustedHost) == nil {
+                Text("macOS hides the Wi-Fi name, so this network is skipped. Allow Sekisho in System Settings → Privacy & Security → Location Services.")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 struct ProfileForm: View {
     @Binding var p: Profile
+    let passwordSaved: Bool
 
     var body: some View {
         Form {
-            TextField("Name", text: $p.name)
-            TextField("Server", text: $p.server, prompt: Text("vpn.hiiruki.moe"))
-            TextField("Port", value: $p.port, format: .number.grouping(.never))
-            TextField("Username", text: $p.username)
-            if p.savePassword { SecureField("Password", text: $p.password) }
-            Toggle("Remember password", isOn: Binding(get: { p.savePassword }, set: {
-                p.savePassword = $0
-                if !$0 { p.password = "" } // and the Keychain item goes too (VPNModel.saveProfiles)
-            }))
-            .help("Off: the password is asked for on every connect and never stored.")
-            Toggle("Ask for a one-time code", isOn: $p.askCode)
-                .help("For servers that expect a code from an authenticator app right after the password. Automatic reconnects cannot reuse the code.")
-            TextField("Split tunnel", text: $p.routes, prompt: Text("empty = all traffic; or 10.10.0.0/16, intranet.hiiruki.moe"))
-                .help("Subnets or hostnames to send through the VPN. Hostnames are resolved by the VPN's DNS and refreshed every 5 minutes.")
-            Toggle("Routes from the server", isOn: $p.serverRoutes)
-                .help("Split tunnel with the subnets and DNS suffix the server hands out, as Windows clients get them (Windows RRAS, SoftEther), plus any listed above. If the server sends none, only the listed ones go through the VPN.")
-            TextField("DNS domains", text: $p.dnsDomains, prompt: Text(p.isFullTunnel ? "all DNS uses the VPN" : "e.g. hiiruki.moe"))
-                .disabled(p.isFullTunnel)
-            TextField("Bypass the VPN", text: $p.bypass, prompt: Text(p.isFullTunnel ? "optional: 162.159.128.0/19, zoom.us" : "full tunnel only"))
-                .disabled(!p.isFullTunnel)
-                .help("Full tunnel only: subnets or hostnames that keep using your normal network, e.g. for voice and video calls, which stutter over SSTP. Services whose addresses change often need their subnets. Not together with the kill switch.")
-            Toggle("Kill switch: block internet while the VPN is down", isOn: $p.killSwitch)
-                .disabled(!p.isFullTunnel)
-                .help("Full tunnel only. Stays on through reconnects until you disconnect.")
-            Toggle("Reconnect automatically", isOn: $p.autoReconnect)
-            TextField("Auto-connect on Wi-Fi", text: $p.wifiNetworks, prompt: Text("optional: Home, iPhone"))
-                .help("With Connect automatically on, joining one of these Wi-Fi networks (comma-separated) uses this profile; elsewhere the selected profile is used.")
-            TextField("Health check", text: $p.healthCheck, prompt: Text("optional: intranet.hiiruki.moe or host:8080"))
-                .help("An internal host that must accept connections through the VPN. Checked every 30 s; after 90 s unreachable the VPN reconnects (with Reconnect automatically).")
-            Toggle("Always pin the server certificate", isOn: $p.alwaysPin)
-                .help("Accept only the pinned certificate, even when macOS trusts another one: a misused certificate authority or a TLS-inspecting proxy cannot pose as the server. With nothing pinned yet, the certificate of the next connection is pinned. When the server renews its certificate, Sekisho asks before trusting the new one.")
-            if let pin = p.pinnedCert {
-                LabeledContent("Pinned certificate") {
-                    HStack {
-                        Text(fingerprint(pin).prefix(23) + "…").font(.caption.monospaced()).help(fingerprint(pin))
-                        Button("Forget") { p.pinnedCert = nil }
-                    }
+            account
+            routing
+            connection
+            certificate
+            ProfileProblem(p: p)
+        }
+    }
+
+    // the glass look shows these as sections
+    @ViewBuilder var account: some View {
+        TextField("Name", text: $p.name)
+        TextField("Server", text: $p.server, prompt: Text("vpn.hiiruki.moe"))
+        TextField("Port", value: $p.port, format: .number.grouping(.never))
+        TextField("Username", text: $p.username)
+        if p.savePassword {
+            SecureField("Password", text: $p.password, prompt: passwordSaved ? Text("saved in the Keychain") : nil)
+                .help("Type a new password to replace the saved one.")
+        }
+        Toggle("Remember password", isOn: Binding(get: { p.savePassword }, set: {
+            p.savePassword = $0
+            if !$0 { p.password = "" } // and the Keychain item goes too (VPNModel.saveProfiles)
+        }))
+        .help("Off: the password is asked for on every connect and never stored.")
+        Toggle("Ask for a one-time code", isOn: $p.askCode)
+            .help("For servers that expect a code from an authenticator app right after the password. Automatic reconnects cannot reuse the code.")
+    }
+
+    @ViewBuilder var routing: some View {
+        TextField("Split tunnel", text: $p.routes, prompt: Text("empty = all traffic; or 10.10.0.0/16, intranet.hiiruki.moe"))
+            .help("Subnets or hostnames to send through the VPN. Hostnames are resolved by the VPN's DNS and refreshed every 5 minutes.")
+        Toggle("Routes from the server", isOn: $p.serverRoutes)
+            .help("Split tunnel with the subnets and DNS suffix the server hands out, as Windows clients get them (Windows RRAS, SoftEther), plus any listed above. If the server sends none, only the listed ones go through the VPN.")
+        TextField("DNS domains", text: $p.dnsDomains, prompt: Text(p.isFullTunnel ? "all DNS uses the VPN" : "e.g. hiiruki.moe"))
+            .disabled(p.isFullTunnel)
+        TextField("Bypass the VPN", text: $p.bypass, prompt: Text(p.isFullTunnel ? "optional: 162.159.128.0/19, zoom.us" : "full tunnel only"))
+            .disabled(!p.isFullTunnel)
+            .help("Full tunnel only: subnets or hostnames that keep using your normal network, e.g. for voice and video calls, which stutter over SSTP. Services whose addresses change often need their subnets. Not together with the kill switch.")
+        Toggle("Kill switch: block internet while the VPN is down", isOn: $p.killSwitch)
+            .disabled(!p.isFullTunnel)
+            .help("Full tunnel only. Stays on through reconnects until you disconnect.")
+    }
+
+    @ViewBuilder var connection: some View {
+        Toggle("Reconnect automatically", isOn: $p.autoReconnect)
+        TextField("Auto-connect on Wi-Fi", text: $p.wifiNetworks, prompt: Text("optional: Home, iPhone"))
+            .help("With Connect automatically on, joining one of these Wi-Fi networks (comma-separated) uses this profile; elsewhere the selected profile is used.")
+        TextField("Health check", text: $p.healthCheck, prompt: Text("optional: intranet.hiiruki.moe or host:8080"))
+            .help("An internal host that must accept connections through the VPN. Checked every 30 s; after 90 s unreachable the VPN reconnects (with Reconnect automatically).")
+    }
+
+    @ViewBuilder var certificate: some View {
+        Toggle("Always pin the server certificate", isOn: $p.alwaysPin)
+            .help("Accept only the pinned certificate, even when macOS trusts another one: a misused certificate authority or a TLS-inspecting proxy cannot pose as the server. With nothing pinned yet, the certificate of the next connection is pinned. When the server renews its certificate, Sekisho asks before trusting the new one.")
+        if let pin = p.pinnedCert {
+            LabeledContent("Pinned certificate") {
+                HStack {
+                    Text(fingerprint(pin).prefix(23) + "…").font(.caption.monospaced()).help(fingerprint(pin))
+                    Button("Forget") { p.pinnedCert = nil }
                 }
             }
-            if !p.server.isEmpty, let problem = p.problem {
-                Text(problem).font(.caption).foregroundStyle(.red)
-            }
         }
+    }
+}
+
+/// Why the profile cannot connect yet.
+struct ProfileProblem: View {
+    let p: Profile
+
+    var body: some View {
+        if !p.server.isEmpty, let problem = p.problem { Text(problem).font(.caption).foregroundStyle(.red) }
     }
 }
 
@@ -208,6 +261,7 @@ struct TrafficView: View {
                 if let since = vpn.status.since { Label(duration(since: since), systemImage: "clock") }
             }
             .monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.8)
             .help("Current speed (total this session)")
 
             Chart(vpn.history) { s in
@@ -230,40 +284,53 @@ struct TrafficView: View {
 }
 
 struct LogView: View {
-    let lines: [String]
-    let export: () -> Void
-    let diagnostics: () -> Void
-
     var body: some View {
         GroupBox {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // one Text, so a selection can span lines (separate Texts select one line at a time)
-                    Text(lines.joined(separator: "\n"))
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
-                    Color.clear.frame(height: 1).id("end")
-                }
-                .frame(height: 150)
-                .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-                .onChange(of: lines.count) { _ in proxy.scrollTo("end", anchor: .bottom) } // follow new lines
-            }
+            LogText().frame(height: 150)
         } label: {
             HStack {
                 Text("Log")
                 Spacer()
-                Button("Copy All") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(lines.joined(separator: "\n") + "\n", forType: .string)
-                }
-                .controlSize(.small).disabled(lines.isEmpty)
-                Button("Export…", action: export).controlSize(.small).disabled(lines.isEmpty)
-                Button("Diagnostics…", action: diagnostics).controlSize(.small)
-                    .help("Save the log with routes, DNS and interface details for your VPN administrator")
+                LogButtons().labelStyle(.titleOnly).controlSize(.small)
             }
         }
+    }
+}
+
+/// The log, scrolled to its newest line.
+struct LogText: View {
+    @EnvironmentObject var vpn: VPNModel
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                // one Text, so a selection can span lines (separate Texts select one line at a time)
+                Text(vpn.logs.joined(separator: "\n"))
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(4)
+                Color.clear.frame(height: 1).id("end")
+            }
+            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: vpn.logs.count) { _ in proxy.scrollTo("end", anchor: .bottom) } // follow new lines
+        }
+    }
+}
+
+struct LogButtons: View {
+    @EnvironmentObject var vpn: VPNModel
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(vpn.logs.joined(separator: "\n") + "\n", forType: .string)
+        } label: { Label("Copy All", systemImage: "doc.on.doc") }
+        .help("Copy All").disabled(vpn.logs.isEmpty)
+        Button { vpn.exportLogs() } label: { Label("Export…", systemImage: "square.and.arrow.up") }
+            .help("Export…").disabled(vpn.logs.isEmpty)
+        Button { vpn.exportDiagnostics() } label: { Label("Diagnostics…", systemImage: "stethoscope") }
+            .help("Save the log with routes, DNS and interface details for your VPN administrator")
     }
 }
 
@@ -307,6 +374,13 @@ struct ShortcutRecorder: View {
         if let m = recording.monitor { NSEvent.removeMonitor(m) }
         recording.monitor = nil
         vpn.setShortcutActive(true)
+    }
+}
+
+extension View {
+    /// Apps built with the macOS 26 SDK or later get menus as wide as their selection; the classic layout fills the row.
+    @ViewBuilder func fullWidthMenu() -> some View {
+        if #available(macOS 26, *) { buttonSizing(.flexible) } else { self }
     }
 }
 

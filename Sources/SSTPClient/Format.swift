@@ -2,6 +2,12 @@ import AppKit
 
 // MARK: formatting
 
+/// "1.7.0 (80)": version and build number.
+var appVersion: String {
+    let info = Bundle.main.infoDictionary ?? [:]
+    return "\(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))"
+}
+
 /// "0 B", "12.3 KB", "1.2 MB" (decimal units, like network speeds usually are).
 func bytes(_ v: Double) -> String {
     let units = ["B", "KB", "MB", "GB", "TB"]

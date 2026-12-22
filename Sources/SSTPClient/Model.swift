@@ -689,13 +689,12 @@ final class VPNModel: ObservableObject {
 
     /// Log plus the Mac's view of the network (routes, DNS, interfaces) for a VPN administrator. No passwords.
     func exportDiagnostics() {
-        let info = Bundle.main.infoDictionary ?? [:]
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         var profile = sessionProfile ?? current
         profile.password = ""
         let head = """
-        Sekisho \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?")), \
+        Sekisho \(appVersion), \
         macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(Date())
         Helper: \(helperReachable ? (helperOutdated ? "outdated" : "running") : "not running")
 

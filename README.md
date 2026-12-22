@@ -9,10 +9,10 @@
 A *sekisho* was a checkpoint gate on the old Japanese highways: you passed only with the right papers. Sekisho is a
 native SSTP VPN client for macOS 13+ on Apple silicon and Intel: a SwiftUI window and menu bar app, plus a small root helper (`sstpd`) that
 creates the tunnel with a plain `utun` interface. No NetworkExtension, no paid developer account, no Xcode:
-Command Line Tools and Swift Package Manager are enough.
+Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 
 <p align="center">
-  <img src="docs/images/window.png" width="440" alt="Sekisho window: a connected profile with live speeds, latency, a health check, the speed chart and the log">
+  <img src="docs/images/window.png" width="620" alt="Sekisho window: profiles in the sidebar, live speeds and the speed chart above the profile's settings, and the connection with its health check in a glass bar at the bottom">
 </p>
 <p align="center">
   <img src="docs/images/menu-bar.png" width="300" alt="Sekisho menu bar panel: connection status, speeds, duration, latency, health check and Switch to">
@@ -23,7 +23,7 @@ Command Line Tools and Swift Package Manager are enough.
 |---|---|
 | Bundle ID | `moe.hiiruki.sekisho` |
 | Helper | `moe.hiiruki.sekisho.helper` (launchd, root) |
-| Version | From git (`scripts/build-app.sh`): `1.3.0` exactly at the `v1.3.0` tag, `1.3.0-2-gabc1234` for commits after it, `-dirty` with uncommitted changes; build number = commit count |
+| Version | [SemVer](https://semver.org/) from git (`scripts/version.sh`): `1.3.0` exactly at the `v1.3.0` tag; after it, the next version as a pre-release, e.g. `1.4.0-dev.2+abc1234` two commits later, `.dirty` with uncommitted changes; build number = commit count |
 | Icon | drawn by `scripts/make-art.swift` in the macOS 27 Liquid Glass look: a glass shield (VPN) holding a checkpoint gate with a keyhole |
 
 ## Features
@@ -45,7 +45,8 @@ Command Line Tools and Swift Package Manager are enough.
 - **Bypass the VPN** (full tunnel): subnets or hostnames that keep using the normal network, e.g. for voice and video calls that stutter over SSTP
 - **Auto-connect** whenever the Mac is not on a trusted network: a trusted Wi-Fi name (needs Location permission: macOS hides Wi-Fi names otherwise) or an internal **trusted host** that answers only there (also on cable, no permission needed), with a **profile per Wi-Fi** if you like
 - **Notifications** for connected, connection lost, reconnected, disconnected and failed connections, with **Connect Again** and **Open Login Page** buttons; **launch at login**; **connect when the app starts**
-- **Updates** through Sparkle from GitHub Releases (**Sekisho → Check for Updates…**); **Uninstall Helper…** in the same menu
+- **Updates** through Sparkle from GitHub Releases (**Settings → About**, or **Sekisho → Check for Updates…**); **Uninstall Helper…** in the Sekisho menu
+- **Liquid Glass** by default on macOS 26 and later: profiles in a sidebar, the connection in a floating glass bar. Prefer everything in one window? **Settings → Appearance → Classic** (macOS 13–15 always use it)
 - **English, Bahasa Indonesia and Japanese** (follows the system language, or set it per app in System Settings → General → Language & Region)
 
 ## Install
@@ -67,6 +68,12 @@ on the first build in its own `~/Library/Keychains/sekisho-signing.keychain-db`)
 right-click → Open (or `xattr -dr com.apple.quarantine /Applications/Sekisho.app`). The stable identity keeps
 the helper's client check valid across builds. Keychain access is not: without an Apple team ID, macOS ties saved passwords to one exact
 build, so the first connection after every update asks for access. Choose **Always Allow**.
+
+Before pushing, one command runs the build checks CI makes (selftest, universal app and DMG, signature, start-up):
+
+```sh
+scripts/check.sh              # add --open to try the result: quits the copy running from build/, opens the new one
+```
 
 Other build entry points:
 
@@ -108,8 +115,8 @@ gh attestation verify Sekisho-1.6.0.dmg --repo hiiruki/sekisho-vpn
 
 Every push to `main` and every pull request also runs `.github/workflows/e2e.yml`: a real SSTP tunnel against a
 SoftEther VPN Server on the runner (pinned certificate, crypto binding, MS-CHAPv2, routes, hostname routing, cleanup,
-session history) and the selftest, on macOS 15, macOS 26 and macOS 15 on Intel, where the universal app is also built
-and started. GitHub no longer offers macOS 13 or 14 runners, so those are built for (minimum version 13.0) but not
+session history) and the selftest, on macOS 15, 26 and 27 and on macOS 15 on Intel. The last two also build the DMG and
+start the universal app. GitHub no longer offers macOS 13 or 14 runners, so those are built for (minimum version 13.0) but not
 tested. What needs a real server, Wi-Fi or a person is in [docs/TESTING.md](docs/TESTING.md). Dependabot
 proposes Sparkle and GitHub Actions updates weekly. `main` and the `v*` tags are protected: signed commits only, no
 force-push, tags cannot be moved or deleted.
@@ -298,7 +305,7 @@ reconnecting, the last server address is reused if DNS is unreachable, for examp
 | `Sources/SSTPKit/System.swift` | utun, route lookup, undo journal, pf, kill switch |
 | `Sources/SSTPKit/IPC.swift` | Profile, Status, socket protocol, validation |
 | `Sources/sstpd/Server.swift` | Socket server, session supervisor (reconnect, kill switch), crash recovery |
-| `Sources/SSTPClient/` | SwiftUI app, menu bar, Keychain, hotkey and Wi-Fi watcher (`Watchers.swift`) |
+| `Sources/SSTPClient/` | SwiftUI app (`Glass.swift`: Liquid Glass window and Settings, `Views.swift`: classic window and shared parts), menu bar, Keychain, hotkey and Wi-Fi watcher (`Watchers.swift`) |
 | `Localization/` | Translations (`id.lproj`), copied into the app by `build-app.sh` |
 | `Sources/selftest/` | `swift run selftest` checks |
 

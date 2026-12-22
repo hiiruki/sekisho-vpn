@@ -18,7 +18,7 @@ real VPN server, Wi-Fi changes or a person at the Mac is below: about 15 minutes
 | 11 | VoiceOver (⌘F5) over the profile buttons and the menu bar item | *Add profile*, *Remove this profile*, *Share profiles*; the menu bar item reads its state and speeds |
 | 12 | System Settings → General → Language & Region → Applications: Sekisho → Indonesian, then Japanese; relaunch each time | Window, menu bar, alerts and notifications in that language |
 | 13 | **Sekisho → Uninstall Helper…** | After confirming and the admin prompt: *Install Helper…* banner; `/var/db/sekisho.sessions.json` is gone; install again |
-| 14 | On the previous version: **Check for Updates…** | The update dialog lists the release notes |
+| 14 | On the previous version: **Settings → About → Check for Updates…** | The update dialog lists the release notes |
 | 15 | Turn off **Remember password**, connect | The password is asked for; `security find-generic-password -s com.sstpvpn.client -a <profile id>` finds nothing |
 | 16 | Turn on **Ask for a one-time code** (server with OTP), connect | Password (if not remembered) and code are asked for; the server accepts password + code |
 | 17 | Two profiles; connected to one, menu bar → **Switch to** the other | It disconnects, then connects to the other |
@@ -27,7 +27,7 @@ real VPN server, Wi-Fi changes or a person at the Mac is below: about 15 minutes
 | 20 | **Session History → Export CSV…** | One line per session, oldest first; opens in Numbers or Excel |
 | 21 | `DYLD_INSERT_LIBRARIES=<any dylib> /Applications/Sekisho.app/Contents/MacOS/SSTPClient` | The library is not loaded (hardened runtime) |
 | 22 | Connected (full tunnel), then **Quit** from the menu bar, and again with ⌘Q | The VPN disconnects before the app exits: no `utunN` with an address in `ifconfig`, `netstat -rn` has no `0/1` route |
-| 23 | Window → **Shortcut**: record a new one (e.g. ⌃⌥⌘K), use it in another app; then **Turn Off** | The new shortcut toggles the VPN and ⌃⌥⌘V no longer does; turned off, neither does |
+| 23 | **Settings → General**, the shortcut: record a new one (e.g. ⌃⌥⌘K), use it in another app; then **Turn Off** | The new shortcut toggles the VPN and ⌃⌥⌘V no longer does; turned off, neither does |
 | 24 | Connect, watch the menu bar; then lose the network on a kill-switch profile | Half shield while connecting, speeds when connected, exclamation shield while the kill switch holds |
 | 25 | On an Intel Mac: install the DMG, install the helper, connect | Same as on Apple silicon (`lipo -archs` lists x86_64 arm64) |
 | 26 | Connected, then `killall -9 SSTPClient` (do not reopen) | After ~30 s the VPN is down: no `utunN` with an address, the helper log says *No Sekisho app connected for 30 s*. Reopening within 30 s keeps it up |
@@ -37,3 +37,5 @@ real VPN server, Wi-Fi changes or a person at the Mac is below: about 15 minutes
 | 30 | **Routes from the server**, Split tunnel empty; connect | The log says *Server routes: …* (or that the server did not answer); `route -n get <an internal address>` shows `utunN`, `route -n get 1.1.1.1` your Wi-Fi |
 | 31 | Auto-connect on, **Trusted host** = an internal host (e.g. `intranet.hiiruki.moe`); at the office, then elsewhere | At the office: *answers without the VPN* and no connection; elsewhere: it connects. Typing in the field never connects |
 | 32 | `gh attestation verify Sekisho-X.Y.Z.dmg --repo hiiruki/sekisho-vpn` on the downloaded DMG | Verification succeeds and names the release workflow and the tag's commit |
+| 33 | macOS 26 or later: **Settings → Appearance**: Classic, then Liquid Glass | The window changes at once, without a restart, and the VPN stays connected; the choice survives a relaunch. In System Settings, also try light mode and **Reduce transparency**: everything stays readable |
+| 34 | After an update (or a new build): open the app, then connect with a saved password | The window opens at once and the field says *saved in the Keychain*; only **Connect** makes macOS ask for access, without freezing the window. **Deny**: a message, no connection attempt. A newly typed password replaces the saved one, and turning off **Remember password** removes it (as in 15), without any dialog |
