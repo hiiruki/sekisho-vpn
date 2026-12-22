@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: xcode-27 # the SDK decides the look: Liquid Glass needs 26 or later
     # the signing identity and the Sparkle key are secrets of this environment, which only v* tags may use
     environment: release
     steps:

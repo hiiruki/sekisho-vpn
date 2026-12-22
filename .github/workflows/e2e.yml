@@ -1,7 +1,8 @@
 name: E2E
 
 # A real SSTP tunnel against a local SoftEther VPN Server (scripts/e2e.sh), plus the selftest, on the oldest and newest
-# macOS the runners offer and on Intel (the x86_64 half of the universal build)
+# macOS the runners offer (xcode-27 is macOS 27, where releases are built) and on Intel (the x86_64 half of the
+# universal build)
 on:
   push:
     branches: [main]
@@ -16,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26, macos-15-intel] # macos-13 and macos-14 images are retired
+        os: [macos-15, macos-26, xcode-27, macos-15-intel] # macos-13 and macos-14 images are retired
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -41,17 +42,12 @@ jobs:
       - name: Tunnel test
         run: scripts/e2e.sh "$RUNNER_TEMP/se/build"
 
-      - name: Universal app starts on Intel
-        if: matrix.os == 'macos-15-intel'
+      - name: App, DMG and start-up (scripts/check.sh)
+        if: matrix.os == 'macos-15-intel' || matrix.os == 'xcode-27'
         run: |
-          scripts/build-app.sh # arm64 is cross-compiled here, x86_64 native: the slice Intel Macs run
-          A=build/app.noindex/Sekisho.app
-          lipo -archs "$A/Contents/MacOS/SSTPClient" | grep -q x86_64
-          "$A/Contents/Resources/sstpd" 2>&1 | grep -q "must run as root" # loads and runs its first line
-          "$A/Contents/MacOS/SSTPClient" & p=$!
-          sleep 10
-          kill -0 $p # still running: frameworks loaded, UI up
-          kill $p
+          # the app needs the macOS 26 SDK or later; Xcode 16 is the default on macOS 15
+          [ "${{ matrix.os }}" = xcode-27 ] || export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          scripts/check.sh # on Intel arm64 is cross-compiled and x86_64 native: the slice Intel Macs run
 
       - name: Helper log
         if: failure()

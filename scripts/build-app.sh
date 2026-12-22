@@ -1,29 +1,47 @@
 #!/bin/sh
 # Builds build/app.noindex/Sekisho.app, signed with the local "Sekisho Self-Signed" identity (created on first run).
-# Needs only Command Line Tools.
+# Needs only Command Line Tools (macOS 26 SDK or later).
 # ".noindex" keeps Spotlight/Launchpad from listing this copy next to the installed one in /Applications.
 set -e
 cd "$(dirname "$0")/.."
+APP=build/app.noindex/Sekisho.app
+
+# This build replaces the app in build/, which breaks a copy running from there (perhaps with the VPN up). So that one
+# is quit first with QUIT_RUNNING=1, the way ⌘Q does it, and otherwise nothing is built. --can-replace only asks.
+running() { pgrep -f "$PWD/$APP/Contents/MacOS/SSTPClient" || true; }
+if [ -n "$(running)" ] && [ "$QUIT_RUNNING" != 1 ]; then
+  echo "Sekisho is running from build/. Quit it first (this disconnects the VPN), or use: scripts/check.sh --open" >&2
+  exit 1
+fi
+[ "$1" != --can-replace ] || exit 0
+
 # selftest needs a debug build (@testable), so build only the shipped products. Universal: Apple silicon and Intel,
 # one build per architecture joined by lipo (a single multi-arch `swift build` needs Xcode). Each architecture is
 # copied out right away: some SwiftPM versions put both in the same output directory.
 rm -rf build/arch && mkdir -p build/arch
+# macOS draws Liquid Glass only in apps whose binary names the 26 SDK or later, and SwiftPM's current build system
+# records the deployment target there instead of the SDK
+SDK=$(xcrun --show-sdk-version)
 for ARCH in arm64 x86_64; do
-  swift build -c release --arch $ARCH --product SSTPClient
+  swift build -c release --arch $ARCH --product SSTPClient \
+    -Xlinker -platform_version -Xlinker macos -Xlinker 13.0 -Xlinker "$SDK"
   swift build -c release --arch $ARCH --product sstpd
   BIN=$(swift build -c release --arch $ARCH --show-bin-path)
   mkdir -p build/arch/$ARCH && cp "$BIN/SSTPClient" "$BIN/sstpd" build/arch/$ARCH/
 done
-APP=build/app.noindex/Sekisho.app
-# Version from git, so a local build always says what it is: "1.3.0" exactly at the v1.3.0 tag, "1.3.0-2-gabc1234"
-# two commits later, "-dirty" with uncommitted changes. Only a clean tag build can be released (release.sh needs the
-# tag v$VERSION). BUILD = commit count, so Sparkle sees every release as newer.
-VERSION=$(git describe --tags --match 'v[0-9]*' --dirty 2>/dev/null | sed 's/^v//')
-VERSION=${VERSION:-0.0.0}
+# Only a build at a clean tag can be released (release.sh needs the tag v$VERSION). BUILD = commit count, so Sparkle
+# sees every release as newer.
+VERSION=$(scripts/version.sh)
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 0)
 SIGN_ID="Sekisho Self-Signed"
 KC=$(scripts/make-signing-identity.sh)
 
+for PID in $(running); do
+  osascript -l JavaScript -e 'ObjC.import("AppKit")' \
+    -e '$.NSRunningApplication.runningApplicationWithProcessIdentifier('"$PID"').terminate' >/dev/null
+done
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -n "$(running)" ] || break; sleep 1; done # it disconnects first, at most 5 s
+[ -z "$(running)" ] || { echo "Sekisho did not quit; nothing was replaced" >&2; exit 1; }
 rm -rf build/app.noindex # also drops apps built under older names
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 lipo -create build/arch/arm64/SSTPClient build/arch/x86_64/SSTPClient -output "$APP/Contents/MacOS/SSTPClient"
