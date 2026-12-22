@@ -29,7 +29,8 @@ jobs:
 
       - name: Build SoftEther VPN Server
         run: |
-          brew install cmake openssl@3 libsodium readline
+          # what the image already has is new enough; Homebrew compiles upgrades from source on Intel (cmake: 25 min)
+          HOMEBREW_NO_INSTALL_UPGRADE=1 brew install cmake openssl@3 libsodium readline
           # 5.2.5192, by commit: a tag in someone else's repository can be moved
           git init -q "$RUNNER_TEMP/se" && cd "$RUNNER_TEMP/se"
           git remote add origin https://github.com/SoftEtherVPN/SoftEtherVPN.git # submodule URLs may be relative to it
