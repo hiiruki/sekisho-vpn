@@ -19,13 +19,6 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 </p>
 <p align="center"><sub>All screenshots show sample data.</sub></p>
 
-| | |
-|---|---|
-| Bundle ID | `moe.hiiruki.sekisho` |
-| Helper | `moe.hiiruki.sekisho.helper` (launchd, root) |
-| Version | [SemVer](https://semver.org/) from git (`scripts/version.sh`): `1.3.0` exactly at the `v1.3.0` tag; after it, the next version as a pre-release, e.g. `1.4.0-dev.2+abc1234` two commits later, `.dirty` with uncommitted changes; build number = commit count |
-| Icon | drawn by `scripts/make-art.swift` in the macOS 27 Liquid Glass look: a glass shield (VPN) holding a checkpoint gate with a keyhole |
-
 ## Screenshots
 
 <table>
@@ -375,3 +368,12 @@ lets through the one being tried. The pause of 2, 4, 8 … 60 s comes after each
 - MS-CHAPv2 only: no PAP, EAP or client certificates.
 - Not integrated with System Settings → VPN (that needs NetworkExtension and a paid developer account).
 - Apps using iCloud Private Relay may resolve names outside the VPN; turn it off if an internal name fails.
+
+## Details
+
+| | |
+|---|---|
+| Bundle ID | `moe.hiiruki.sekisho` |
+| Helper | `moe.hiiruki.sekisho.helper` (launchd, root) |
+| Version | [SemVer](https://semver.org/) from git (`scripts/version.sh`): `1.3.0` exactly at the `v1.3.0` tag; after it, the next version as a pre-release, e.g. `1.4.0-dev.2+abc1234` two commits later, `.dirty` with uncommitted changes; build number = commit count |
+| Icon | drawn by `scripts/make-art.swift` in the macOS 27 Liquid Glass look: a glass shield (VPN) holding a checkpoint gate with a keyhole |
