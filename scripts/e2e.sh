@@ -8,6 +8,8 @@ SE=$1
 SOCK=/tmp/sekisho-e2e.sock
 cd "$(dirname "$0")/.."
 
+# leave nothing running for the CI steps that follow
+trap 'sudo pkill -x sstpd || true; sudo "$SE/vpnserver" stop || true' EXIT
 sudo "$SE/vpnserver" start
 for _ in $(seq 30); do nc -z 127.0.0.1 5555 2>/dev/null && break; sleep 1; done
 vpncmd() { "$SE/vpncmd" localhost:5555 /SERVER "$@"; }
@@ -103,9 +105,12 @@ for _ in range(75):  # a first lookup can time out (30 s) and is retried every 1
         break
     time.sleep(1)
 check(f"interface: {ifname}" in out("route", "-n", "get", "example.com"), f"example.com routed via {ifname}")
-code = out("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", "http://example.com/")
+for _ in range(6):  # SoftEther's DNS can take minutes on the Intel runner
+    code = out("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "30", "http://example.com/")
+    if code == "200":
+        break
 check(code == "200", f"HTTP through the tunnel ({code})")
-wait(lambda st: st.get("reachable"), 90)  # the first check can come before the VPN's DNS answers; the next is 30 s later
+wait(lambda st: st.get("reachable"), 180)  # the first check can come before the VPN's DNS answers; the next is 30 s later
 print("ok: health check example.com:80 reachable through the tunnel")
 
 send({"cmd": "disconnect"})
