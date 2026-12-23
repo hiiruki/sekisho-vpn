@@ -12,7 +12,7 @@ creates the tunnel with a plain `utun` interface. No NetworkExtension, no paid d
 Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 
 <p align="center">
-  <img src="docs/images/window.png" width="620" alt="Sekisho window: profiles with their status, log, session history and the current network in the sidebar, live speeds and the speed chart above the profile's settings, and the connection with its health check in a glass bar at the bottom">
+  <img src="docs/images/window.png" width="620" alt="Sekisho window: profiles with their status, log, session history, diagnostics and the current network in the sidebar, live speeds and the speed chart above the profile's settings, and the connection with its health check in a glass bar at the bottom">
 </p>
 <p align="center">
   <img src="docs/images/menu-bar.png" width="300" alt="Sekisho menu bar panel: connection status, speeds, duration, latency, health check and Switch to">
