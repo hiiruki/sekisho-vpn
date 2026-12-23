@@ -27,7 +27,7 @@ func run(_ path: String, _ args: [String], input: String? = nil) throws -> Strin
     return text
 }
 
-func resolveIPv4(_ host: String) -> String? { resolveAllIPv4(host).first }
+public func resolveIPv4(_ host: String) -> String? { resolveAllIPv4(host).first }
 
 /// Every IPv4 address of `host`, in resolver order, without duplicates.
 func resolveAllIPv4(_ host: String) -> [String] {

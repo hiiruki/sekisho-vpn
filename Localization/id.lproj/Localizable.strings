@@ -54,6 +54,12 @@
 "Import Profile…" = "Impor Profil…";
 "Import “%@”?" = "Impor “%@”?";
 "Import, export, duplicate or remove a profile" = "Impor, ekspor, duplikat, atau hapus profil";
+"Backup servers" = "Server cadangan";
+"optional: vpn2.hiiruki.moe, vpn3.hiiruki.moe:8443" = "opsional: vpn2.hiiruki.moe, vpn3.hiiruki.moe:8443";
+"Tried in this order when the server cannot be reached, or when the health check keeps failing. Every connect starts with the main server again." = "Dicoba sesuai urutan ini saat server tidak bisa dihubungi, atau saat cek kesehatan terus gagal. Setiap kali menyambung, server utama dicoba lebih dulu.";
+"Connected — %@, backup server %@" = "Tersambung — %1$@, server cadangan %2$@";
+"This month" = "Bulan ini";
+"This month (last 200 sessions)" = "Bulan ini (200 sesi terakhir)";
 "Duplicate Profile" = "Duplikat Profil";
 "%@ copy" = "%@ salinan";
 "Update to %@" = "Perbarui ke %@";

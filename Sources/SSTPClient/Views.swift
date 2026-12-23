@@ -158,6 +158,8 @@ struct ProfileForm: View {
         TextField("Name", text: $p.name)
         TextField("Server", text: $p.server, prompt: Text("vpn.hiiruki.moe"))
         TextField("Port", value: $p.port, format: .number.grouping(.never))
+        TextField("Backup servers", text: $p.backupServers, prompt: Text("optional: vpn2.hiiruki.moe, vpn3.hiiruki.moe:8443"))
+            .help("Tried in this order when the server cannot be reached, or when the health check keeps failing. Every connect starts with the main server again.")
         TextField("Username", text: $p.username)
         if p.savePassword {
             SecureField("Password", text: $p.password, prompt: passwordSaved ? Text("saved in the Keychain") : nil)
@@ -198,13 +200,16 @@ struct ProfileForm: View {
     @ViewBuilder var certificate: some View {
         Toggle("Always pin the server certificate", isOn: $p.alwaysPin)
             .help("Accept only the pinned certificate, even when macOS trusts another one: a misused certificate authority or a TLS-inspecting proxy cannot pose as the server. With nothing pinned yet, the certificate of the next connection is pinned. When the server renews its certificate, Sekisho asks before trusting the new one.")
-        if let pin = p.pinnedCert {
-            LabeledContent("Pinned certificate") {
-                HStack {
-                    Text(fingerprint(pin).prefix(23) + "…").font(.caption.monospaced()).help(fingerprint(pin))
-                    Button("Forget") { p.pinnedCert = nil }
-                }
-            }
+        if let pin = p.pinnedCert { LabeledContent("Pinned certificate") { pinned(pin, server: nil) } }
+        ForEach(p.backupPins.sorted { $0.key < $1.key }, id: \.key) { server, pin in
+            LabeledContent(server) { pinned(pin, server: server) }
+        }
+    }
+
+    private func pinned(_ pin: String, server: String?) -> some View {
+        HStack {
+            Text(fingerprint(pin).prefix(23) + "…").font(.caption.monospaced()).help(fingerprint(pin))
+            Button("Forget") { p.setPin(nil, for: server) }
         }
     }
 }
@@ -223,16 +228,18 @@ struct CertificatePrompt: View {
     let sha256: String
 
     var body: some View {
+        let pinned = vpn.current.pin(for: vpn.status.server) != nil
         GroupBox {
             VStack(alignment: .leading, spacing: 6) {
-                Label(vpn.current.pinnedCert == nil ? "macOS does not trust this server's certificate" : "The server's certificate is not the pinned one",
+                Label(pinned ? "The server's certificate is not the pinned one" : "macOS does not trust this server's certificate",
                       systemImage: "exclamationmark.shield").bold()
+                if let server = vpn.status.server, !vpn.current.backupServers.isEmpty { Text(server) } // which of them
                 Text("SHA-256  " + fingerprint(sha256))
                     .font(.caption.monospaced()).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true) // the whole fingerprint must be comparable
-                Text(vpn.current.pinnedCert == nil
-                     ? "Trust it only if this fingerprint matches the one from your VPN administrator. It will be pinned: if the server later presents a different certificate, the connection is refused."
-                     : "The server may have renewed its certificate, or someone may be posing as it. Trust the new one only if your VPN administrator confirms this fingerprint; it then replaces the pinned one.")
+                Text(pinned
+                     ? "The server may have renewed its certificate, or someone may be posing as it. Trust the new one only if your VPN administrator confirms this fingerprint; it then replaces the pinned one."
+                     : "Trust it only if this fingerprint matches the one from your VPN administrator. It will be pinned: if the server later presents a different certificate, the connection is refused.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Trust This Certificate and Connect") { vpn.trustAndConnect(sha256) }
             }

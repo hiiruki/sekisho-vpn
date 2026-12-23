@@ -29,7 +29,7 @@ for _ in $(seq 30); do [ -S $SOCK ] && break; sleep 1; done
 
 # root client: the helper accepts root without the app's code signature
 sudo python3 - "$SOCK" "$PIN" <<'EOF'
-import json, socket, subprocess, sys, time
+import json, socket, subprocess, sys, threading, time
 
 sock_path, pin = sys.argv[1], sys.argv[2]
 
@@ -121,6 +121,58 @@ st = connect(dict(profile, routes="", healthCheck="", serverRoutes=True), "conne
 ifname = st["interface"]
 check(f"interface: {ifname}" in out("route", "-n", "get", "10.123.4.5"), f"pushed 10.123.0.0/16 routed via {ifname}")
 check(f"interface: {ifname}" not in out("route", "-n", "get", "1.1.1.1"), "everything else outside the tunnel")
+send({"cmd": "disconnect"})
+wait(lambda st: st["state"] == "disconnected", 15)
+
+# Backup servers: nothing listens on the main server's port, so the session goes to the backup
+time.sleep(2)
+two = dict(profile, port=4443, routes="192.168.30.0/24", healthCheck="", autoReconnect=True,
+           backupServers="127.0.0.1:443", backupPins={"127.0.0.1:443": pin})
+st = connect(two, "connected although the main server is down")
+check(st["server"] == "127.0.0.1:443", "to the backup server " + st["server"])
+send({"cmd": "disconnect"})
+wait(lambda st: st["state"] == "disconnected", 15)
+
+# and a main server that dies in mid-session: a forwarder on its port, which then goes away
+class Forwarder:
+    def __init__(self):
+        self.listener = socket.create_server(("127.0.0.1", 4443))
+        self.socks = [self.listener]
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                a = self.listener.accept()[0]
+            except OSError:
+                return
+            b = socket.create_connection(("127.0.0.1", 443))
+            self.socks += [a, b]
+            for pair in ((a, b), (b, a)):
+                threading.Thread(target=self.copy, args=pair, daemon=True).start()
+
+    def copy(self, src, dst):
+        try:
+            while data := src.recv(65536):
+                dst.sendall(data)
+        except OSError:
+            pass
+
+    def die(self):
+        for x in self.socks:
+            try:
+                x.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            x.close()
+
+time.sleep(2)
+main = Forwarder()
+st = connect(two, "connected again, the main server is back")
+check(st["server"] == "127.0.0.1:4443", "to the main server " + st["server"])
+main.die()
+st = wait(lambda st: st["state"] == "connected" and st["server"] == "127.0.0.1:443", 180)
+check(st["localIP"].startswith("192.168.30."), "main server gone, reconnected through the backup")
 send({"cmd": "disconnect"})
 wait(lambda st: st["state"] == "disconnected", 15)
 

@@ -251,8 +251,8 @@ final class VPNModel: ObservableObject {
             status = s
             // Always pin with no pin yet: the certificate macOS just trusted becomes the only one accepted (first use)
             if s.state == .connected, let fp = s.serverCert,
-               let i = profiles.firstIndex(where: { $0.name == s.profileName && $0.alwaysPin && $0.pinnedCert == nil }) {
-                profiles[i].pinnedCert = fp
+               let i = profiles.firstIndex(where: { $0.name == s.profileName && $0.alwaysPin && $0.pin(for: s.server) == nil }) {
+                profiles[i].setPin(fp, for: s.server)
             }
             if s.state == .connected, !certWarned, let w = certWarning { // once per session, not per reconnect
                 certWarned = true
@@ -291,7 +291,7 @@ final class VPNModel: ObservableObject {
     private func notifyTransition(from a: Status, to b: Status) {
         guard a.state != b.state else { return }
         let name = b.profileName ?? a.profileName ?? current.name // statuses after a session ends carry no profile
-        let server = profiles.first { $0.name == name }?.server ?? name
+        let server = backupInUse(b) ?? backupInUse(a) ?? profiles.first { $0.name == name }?.server ?? name
         switch b.state {
         case .connected:
             notify(dropped ? String(localized: "Reconnected to \(server)") : String(localized: "Connected to \(server)"),
@@ -344,7 +344,7 @@ final class VPNModel: ObservableObject {
     }
 
     var certAdvice: String {
-        sessionProfile?.pinnedCert != nil
+        sessionProfile?.pin(for: status.server) != nil
             ? String(localized: "It is pinned: when the server renews it, Sekisho will refuse the new one. Ask your VPN administrator for its fingerprint.")
             : String(localized: "Tell your VPN administrator before it stops working.")
     }
@@ -359,10 +359,19 @@ final class VPNModel: ObservableObject {
         guard helperReachable else { return String(localized: "Helper not running") }
         guard !helperOutdated else { return String(localized: "Helper needs an update") }
         switch status.state {
-        case .connected: return status.localIP.map { String(localized: "Connected — \($0)") } ?? String(localized: "Connected")
+        case .connected:
+            guard let ip = status.localIP else { return String(localized: "Connected") }
+            guard let backup = backupInUse(status) else { return String(localized: "Connected — \(ip)") }
+            return String(localized: "Connected — \(ip), backup server \(backup)")
         case .connecting, .disconnecting: return status.message
         case .disconnected: return status.message.isEmpty ? String(localized: "Disconnected") : status.message
         }
+    }
+
+    /// The backup server (without the port) a status is about; nil for the main one.
+    private func backupInUse(_ s: Status) -> String? {
+        guard let server = s.server, let p = profiles.first(where: { $0.name == s.profileName }), server != p.address else { return nil }
+        return server.split(separator: ":").first.map(String.init)
     }
 
     func connect() {
@@ -592,8 +601,9 @@ final class VPNModel: ObservableObject {
         }
         let address = "\(p.server):\(p.port)"
         var info = String(localized: "Server: \(address)")
-        if let pin = p.pinnedCert {
-            let sha = fingerprint(pin.replacingOccurrences(of: ":", with: ""))
+        let pins = (p.pinnedCert.map { [$0] } ?? []) + p.backupPins.values
+        if !pins.isEmpty {
+            let sha = pins.map { fingerprint($0.replacingOccurrences(of: ":", with: "")) }.joined(separator: "\n")
             info += "\n\n" + String(localized: "This profile trusts a server certificate that macOS does not:\nSHA-256 \(sha)\n\nImport it only if the file comes from your VPN administrator.")
         }
         guard alert(String(localized: "Import “\(p.name)”?"), info, confirm: String(localized: "Import")) else { return }
@@ -682,7 +692,7 @@ final class VPNModel: ObservableObject {
     }
 
     func trustAndConnect(_ certificate: String) {
-        currentBinding.wrappedValue.pinnedCert = certificate
+        currentBinding.wrappedValue.setPin(certificate, for: status.server)
         connect()
     }
 

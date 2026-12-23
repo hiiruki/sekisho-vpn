@@ -5,7 +5,7 @@ import Foundation
 
 public let daemonSocketPath = ProcessInfo.processInfo.environment["SSTPD_SOCKET"] ?? "/var/run/sekisho.sock"
 /// Bump when Event/Status or helper behavior change, so the GUI asks to update the installed helper.
-public let protocolVersion = 10
+public let protocolVersion = 11
 
 public struct Profile: Codable, Equatable, Identifiable {
     public var id = UUID()
@@ -40,6 +40,11 @@ public struct Profile: Codable, Equatable, Identifiable {
     /// Full tunnel only: subnets or hostnames that keep using the normal network (voice and video calls, which suffer
     /// over SSTP's TCP). Hostnames are resolved and routed by address, like split-tunnel hostnames.
     public var bypass = ""
+    /// More servers, tried in order when one before them cannot be reached: "vpn2.hiiruki.moe, vpn3.hiiruki.moe:8443"
+    /// (without a port: the main server's).
+    public var backupServers = ""
+    /// Pinned certificates of the backup servers, by their `address`; `pinnedCert` is the main server's.
+    public var backupPins: [String: String] = [:]
 
     public init() {}
 
@@ -66,6 +71,32 @@ public struct Profile: Codable, Equatable, Identifiable {
         askCode = try c.decodeIfPresent(Bool.self, forKey: .askCode) ?? d.askCode
         wifiNetworks = try c.decodeIfPresent(String.self, forKey: .wifiNetworks) ?? d.wifiNetworks
         bypass = try c.decodeIfPresent(String.self, forKey: .bypass) ?? d.bypass
+        backupServers = try c.decodeIfPresent(String.self, forKey: .backupServers) ?? d.backupServers
+        backupPins = try c.decodeIfPresent([String: String].self, forKey: .backupPins) ?? d.backupPins
+    }
+
+    public var address: String { "\(server):\(port)" }
+
+    /// This profile once per server, the main one first, each with that server's address and pin.
+    public var perServer: [Profile] {
+        [self] + tokens(backupServers).compactMap(backup).map { host, port in
+            var p = self
+            p.server = host
+            p.port = port
+            p.pinnedCert = pin(for: p.address)
+            return p
+        }
+    }
+
+    private func backup(_ s: String) -> (host: String, port: UInt16)? { parseHostPort(s.contains(":") ? s : "\(s):\(port)") }
+
+    /// `server`: an `address`; nil means the main server.
+    public func pin(for server: String?) -> String? {
+        server == nil || server == address ? pinnedCert : backupPins[server!]
+    }
+
+    public mutating func setPin(_ fingerprint: String?, for server: String?) {
+        if let server, server != address { backupPins[server] = fingerprint } else { pinnedCert = fingerprint }
     }
 
     /// Wi-Fi names may contain spaces, so only commas separate them
@@ -88,15 +119,42 @@ public struct Profile: Codable, Equatable, Identifiable {
     public var problem: String? {
         if server.isEmpty || server.contains(where: { $0.isWhitespace || $0 == "/" }) { return "Server is required" }
         if port == 0 { return "Port is required" }
+        if let bad = tokens(backupServers).first(where: { backup($0) == nil }) { return "Invalid backup server: \(bad)" }
         if let bad = routeList.first(where: { parseCIDR($0) == nil && !isHostname($0) }) { return "Invalid subnet or hostname: \(bad)" }
         if let bad = bypassList.first(where: { parseCIDR($0) == nil && !isHostname($0) }) { return "Invalid subnet or hostname to bypass: \(bad)" }
         if killSwitch, !bypassList.isEmpty { return "The kill switch would block the bypassed traffic; use one or the other" }
         if let bad = domainList.first(where: { !isDomainName($0) }) { return "Invalid domain: \(bad)" }
         if !healthCheck.trimmingCharacters(in: .whitespaces).isEmpty, healthTarget == nil { return "Invalid health check: \(healthCheck)" }
-        if let pin = pinnedCert?.replacingOccurrences(of: ":", with: ""), pin.count != 64 || !pin.allSatisfy(\.isHexDigit) {
+        let pins = (pinnedCert.map { [$0] } ?? []) + backupPins.values
+        if pins.map({ $0.replacingOccurrences(of: ":", with: "") }).contains(where: { $0.count != 64 || !$0.allSatisfy(\.isHexDigit) }) {
             return "Invalid pinned certificate"
         }
         return nil
+    }
+}
+
+/// Which of a profile's servers a session tries next: the main one first, then the backups in order.
+public struct ServerRotation {
+    public enum Next { case now, afterPause, giveUp }
+    public private(set) var current = 0
+    private let count: Int
+    private var failed = 0 // servers in a row that could not be reached
+
+    public init(count: Int) { self.count = count }
+
+    /// The connection to `current` ended on its own. `wasUp`: the tunnel had come up; `unhealthy`: and its health check
+    /// failed; `resume`: the session has been up, so it keeps trying instead of giving up after one round.
+    public mutating func next(wasUp: Bool, unhealthy: Bool, resume: Bool) -> Next {
+        if wasUp {
+            failed = 0
+            if unhealthy { current = (current + 1) % count } // it answers, but the network behind it does not
+            return .afterPause // a short drop: most likely the same server is back in a moment
+        }
+        failed += 1
+        current = (current + 1) % count
+        if failed < count { return .now }
+        failed = 0
+        return resume ? .afterPause : .giveUp
     }
 }
 
@@ -153,6 +211,7 @@ public struct Status: Codable, Equatable {
     public var killSwitchPausedUntil: Double? // epoch seconds; kill switch off so a Wi-Fi login page can load
     public var certExpires: Double? // epoch seconds: notAfter of the server certificate
     public var serverCert: String? // SHA-256 of the certificate this connection accepted, for "Always pin"
+    public var server: String? // `Profile.address` of the server this is about: the main one or a backup
 
     public init() {}
 }

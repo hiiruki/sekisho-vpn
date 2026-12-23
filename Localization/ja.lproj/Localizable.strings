@@ -63,6 +63,12 @@
 "Import “%@”?" = "“%@” を読み込みますか？";
 "Import" = "読み込む";
 "Import, export, duplicate or remove a profile" = "プロファイルの読み込み、書き出し、複製、削除";
+"Backup servers" = "予備サーバ";
+"optional: vpn2.hiiruki.moe, vpn3.hiiruki.moe:8443" = "任意: vpn2.hiiruki.moe, vpn3.hiiruki.moe:8443";
+"Tried in this order when the server cannot be reached, or when the health check keeps failing. Every connect starts with the main server again." = "サーバに到達できないとき、またはヘルスチェックの失敗が続くときに、この順で試します。接続のたびにメインサーバから始めます。";
+"Connected — %@, backup server %@" = "接続中 — %1$@、予備サーバ %2$@";
+"This month" = "今月";
+"This month (last 200 sessions)" = "今月（直近 200 セッション）";
 "Duplicate Profile" = "プロファイルを複製";
 "%@ copy" = "%@のコピー";
 "Update to %@" = "%@ にアップデート";

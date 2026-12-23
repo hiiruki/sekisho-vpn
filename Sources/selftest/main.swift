@@ -216,6 +216,41 @@ let evil = Array("x.com\nset State:/Network/Global/DNS".utf8)
 check(DHCP.parseAck(ack(xid: 7, [15, UInt8(evil.count)] + evil), xid: 7)?.domain == nil, "domain injection")
 check(DHCP.classlessRoutes([33, 1, 2, 3, 4, 5] + gw).isEmpty && DHCP.classlessRoutes([24, 10, 0]).isEmpty, "malformed")
 
+// Backup servers
+var multi = Profile()
+multi.server = "vpn.hiiruki.moe"
+multi.port = 8443
+multi.pinnedCert = String(repeating: "a", count: 64)
+check(multi.perServer == [multi], "one server without backups")
+multi.backupServers = "vpn2.hiiruki.moe, 203.0.113.9:443"
+multi.setPin(String(repeating: "b", count: 64), for: "vpn2.hiiruki.moe:8443")
+check(multi.problem == nil && multi.perServer.map(\.address) == ["vpn.hiiruki.moe:8443", "vpn2.hiiruki.moe:8443", "203.0.113.9:443"])
+check(multi.perServer.map { $0.pinnedCert?.first } == ["a", "b", nil], "each server has its own pin")
+check(multi.pin(for: nil) == multi.pinnedCert && multi.pin(for: "vpn.hiiruki.moe:8443") == multi.pinnedCert && multi.pin(for: "203.0.113.9:443") == nil)
+multi.backupPins["x"] = "not hex"
+check(multi.problem != nil, "a backup's pin is validated")
+multi.backupPins = [:]
+for bad in ["vpn2.hiiruki.moe:0", "a b/c", "vpn2:70000", "-n"] {
+    multi.backupServers = bad
+    check(multi.problem != nil, "backup server \(bad)")
+}
+
+var one = ServerRotation(count: 1)
+check(one.next(wasUp: false, unhealthy: false, resume: false) == .giveUp, "a single server: first-attempt errors go to the user")
+check(one.next(wasUp: true, unhealthy: false, resume: true) == .afterPause && one.next(wasUp: false, unhealthy: false, resume: true) == .afterPause)
+check(one.current == 0)
+var three = ServerRotation(count: 3)
+check(three.next(wasUp: false, unhealthy: false, resume: false) == .now && three.current == 1)
+check(three.next(wasUp: false, unhealthy: false, resume: false) == .now && three.current == 2)
+check(three.next(wasUp: false, unhealthy: false, resume: false) == .giveUp && three.current == 0, "every server tried once")
+three = ServerRotation(count: 3)
+_ = three.next(wasUp: false, unhealthy: false, resume: false)
+check(three.next(wasUp: true, unhealthy: false, resume: true) == .afterPause && three.current == 1, "after a drop the same server first")
+check(three.next(wasUp: false, unhealthy: false, resume: true) == .now && three.current == 2)
+check(three.next(wasUp: false, unhealthy: false, resume: true) == .now && three.current == 0)
+check(three.next(wasUp: false, unhealthy: false, resume: true) == .afterPause && three.current == 1, "a pause after each round, and no giving up")
+check(three.next(wasUp: true, unhealthy: true, resume: true) == .afterPause && three.current == 2, "failed health check: on to the next server")
+
 // Server certificate expiry: notAfter Dec 27 22:48:23 2026 GMT
 let certDER = Data(base64Encoded: "MIIB/DCCAaICCQC4EwBrm+xH/TAKBggqhkjOPQQDAjAMMQowCAYDVQQDDAF0MB4XDTI2MTEyNzIyNDgyM1oXDTI2MTIyNzIyNDgyM1owDDEKMAgGA1UEAwwBdDCCAUswggEDBgcqhkjOPQIBMIH3AgEBMCwGByqGSM49AQECIQD/////AAAAAQAAAAAAAAAAAAAAAP///////////////zBbBCD/////AAAAAQAAAAAAAAAAAAAAAP///////////////AQgWsY12Ko6k+ez671VdpiGvGUdBrDMU7D2O848PifSYEsDFQDEnTYIhucEk2pmeOETnSa3gZ9+kARBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUCIQD/////AAAAAP//////////vOb6racXnoTzucrC/GMlUQIBAQNCAARMuSmp6Ix0ddOM8NSHhxHP0No3Qj78D2HtpvBjj+8TAJ76X5yWCoLj9Yi9o246GgGs3KQ6j3RUDBhQCJ52ai9VMAoGCCqGSM49BAMCA0gAMEUCIDECZXNAKxM3tGUndlab8WBNjDb9N+z+0NahLWQUJ1trAiEA/ina27JS1oKWOY3P8r1aPD9jLfI96n+GvDckAU9y18M=")!
 let testCert = SecCertificateCreateWithData(nil, certDER as CFData)!

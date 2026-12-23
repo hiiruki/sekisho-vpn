@@ -10,14 +10,18 @@ public final class Tunnel {
     public var onStatus: (Status) -> Void = { _ in }
     /// `message` nil = ended on request. `retryable` false = reconnecting would fail the same way (auth, certificate).
     public var onEnded: (_ message: String?, _ retryable: Bool) -> Void = { _, _ in }
-    /// Address actually used; a reconnect falls back to it when DNS is unavailable (e.g. behind the kill switch).
-    public private(set) var serverIP: String?
+    /// Called with the server's IP address right before connecting to it.
+    public var onAddress: (String) -> Void = { _ in }
+    /// The tunnel was up, but the profile's health check kept failing.
+    public private(set) var unhealthy = false
+    private var serverIP: String?
     /// SHA-256 of the server certificate when macOS rejected it (and it is not pinned).
     public private(set) var untrustedCert: String?
 
     private let profile: Profile
     private let q: DispatchQueue
     private let fallbackIP: String?
+    private let connectTimeout: Int?
     private var status = Status()
     private var ended = false
 
@@ -54,11 +58,15 @@ public final class Tunnel {
     private static let serviceKey = "State:/Network/Service/Sekisho"
     private static let ipv6Anchor = "com.apple/sekisho.ipv6"
 
-    public init(profile: Profile, queue: DispatchQueue, fallbackIP: String? = nil) {
+    /// `fallbackIP`: used when DNS is unavailable (e.g. behind the kill switch). `connectTimeout`: seconds for the TCP
+    /// connection, when there is another server to try instead of waiting.
+    public init(profile: Profile, queue: DispatchQueue, fallbackIP: String? = nil, connectTimeout: Int? = nil) {
         self.profile = profile
         self.q = queue
         self.fallbackIP = fallbackIP
+        self.connectTimeout = connectTimeout
         status.profileName = profile.name
+        status.server = profile.address
     }
 
     public func start() {
@@ -107,6 +115,7 @@ public final class Tunnel {
     private func connect(_ ip: String) {
         guard !ended, let port = NWEndpoint.Port(rawValue: profile.port) else { return finish("Invalid port", retryable: false) }
         serverIP = ip
+        onAddress(ip)
         set(.connecting, "Connecting to \(ip):\(profile.port)…")
 
         let tls = NWProtocolTLS.Options()
@@ -135,7 +144,9 @@ public final class Tunnel {
             complete(false)
         }, q)
 
-        let c = NWConnection(host: NWEndpoint.Host(ip), port: port, using: NWParameters(tls: tls))
+        let tcp = NWProtocolTCP.Options()
+        if let connectTimeout { tcp.connectionTimeout = connectTimeout }
+        let c = NWConnection(host: NWEndpoint.Host(ip), port: port, using: NWParameters(tls: tls, tcp: tcp))
         c.stateUpdateHandler = { [weak self] s in
             guard let self else { return }
             switch s {
@@ -503,7 +514,10 @@ public final class Tunnel {
         if !ok, healthFailures == 0 { log("Health check: cannot reach \(profile.healthCheck)") }
         healthFailures = ok ? 0 : healthFailures + 1
         status.reachable = ok // published with the next rate sample
-        if healthFailures >= 3, profile.autoReconnect { finish("Health check failed: \(profile.healthCheck) unreachable for 90 s") }
+        if healthFailures >= 3, profile.autoReconnect {
+            unhealthy = true
+            finish("Health check failed: \(profile.healthCheck) unreachable for 90 s")
+        }
     }
 
     private func sampleRates() {

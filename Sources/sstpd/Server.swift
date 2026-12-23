@@ -18,7 +18,10 @@ final class Server {
     private var tunnel: Tunnel?
     private var retry: DispatchWorkItem?
     private var attempts = 0
-    private var lastServerIP: String? // set once the session has been connected
+    private var servers: [Profile] = [] // the session's profile once per server
+    private var rotation = ServerRotation(count: 1)
+    private var serverIPs: [Int: String] = [:] // last known address of each server
+    private var hasBeenUp = false // the session has been connected
     private let killSwitch = KillSwitch()
     private var killSwitchPausedUntil: Date? // network login page (captive portal) in progress
     private var pauseEnd: DispatchWorkItem?
@@ -163,18 +166,22 @@ final class Server {
             var uid: uid_t = 0, gid: gid_t = 0
             sessionOwner = getpeereid(c, &uid, &gid) == 0 ? uid : nil
             attempts = 0
-            lastServerIP = nil
+            servers = p.perServer
+            rotation = ServerRotation(count: servers.count)
+            serverIPs = [:]
+            hasBeenUp = false
+            if servers.count > 1 { resolveServers() }
             startTunnel()
         case .pauseKillSwitch:
             // a Wi-Fi login page (captive portal) cannot load behind the kill switch; offered only while reconnecting
-            guard let p = session, p.killSwitch, p.isFullTunnel, status.state != .connected, let ip = lastServerIP else { return }
+            guard let p = session, p.killSwitch, p.isFullTunnel, status.state != .connected, hasBeenUp else { return }
             killSwitch.disable()
             killSwitchPausedUntil = Date().addingTimeInterval(120)
             log("Kill switch paused for 2 minutes for a network login page")
             let w = DispatchWorkItem { [weak self] in
                 guard let self, self.session != nil else { return }
                 self.clearPause()
-                self.killSwitch.update(server: ip, port: p.port, tunnel: nil)
+                self.blockExceptServer()
                 self.publish(self.status)
             }
             pauseEnd?.cancel()
@@ -196,16 +203,41 @@ final class Server {
 
     // MARK: session
 
+    /// The backup servers' addresses, looked up while DNS still works: behind the kill switch it may not.
+    private func resolveServers() {
+        let hosts = servers.map(\.server)
+        DispatchQueue.global().async { [weak self] in
+            let ips = hosts.map(resolveIPv4)
+            self?.q.async {
+                guard let self, self.servers.map(\.server) == hosts else { return } // another session by now
+                for (i, ip) in ips.enumerated() where self.serverIPs[i] == nil { self.serverIPs[i] = ip }
+            }
+        }
+    }
+
+    /// While reconnecting behind the kill switch: only the server to connect to is reachable.
+    private func blockExceptServer() {
+        guard let p = session, p.killSwitch, p.isFullTunnel, hasBeenUp, killSwitchPausedUntil == nil,
+              let ip = serverIPs[rotation.current] else { return }
+        killSwitch.update(server: ip, port: servers[rotation.current].port, tunnel: nil)
+    }
+
     private func startTunnel() {
-        guard let p = session else { return }
-        let t = Tunnel(profile: p, queue: q, fallbackIP: lastServerIP)
-        let guarded = p.killSwitch && p.isFullTunnel
-        t.onStatus = { [weak self, weak t] s in
+        guard session != nil else { return }
+        let i = rotation.current, p = servers[i]
+        let t = Tunnel(profile: p, queue: q, fallbackIP: serverIPs[i], connectTimeout: servers.count > 1 ? 10 : nil)
+        var wasUp = false
+        t.onAddress = { [weak self] ip in
+            self?.serverIPs[i] = ip
+            self?.blockExceptServer()
+        }
+        t.onStatus = { [weak self] s in
             guard let self else { return }
-            if s.state == .connected, self.status.state != .connected, let ip = t?.serverIP {
+            if s.state == .connected, !wasUp, let ip = self.serverIPs[i] {
+                wasUp = true
+                self.hasBeenUp = true
                 self.attempts = 0
-                self.lastServerIP = ip
-                if guarded {
+                if p.killSwitch, p.isFullTunnel {
                     self.clearPause() // back up: block again right away
                     self.killSwitch.update(server: ip, port: p.port, tunnel: s.interface)
                 }
@@ -217,11 +249,21 @@ final class Server {
             let cert = t?.untrustedCert
             self.tunnel = nil
             self.recordSession(dropped: message != nil, reason: message ?? "") // nil = ended on request
-            // reconnect only a session that was up and dropped on its own; first-attempt errors go to the user
-            guard let message, retryable, let p = self.session, p.autoReconnect, let ip = self.lastServerIP else {
-                return self.endSession(message, untrustedCert: cert)
+            // reconnect only a session that was up and dropped on its own; otherwise errors go to the user once no
+            // server is left to try
+            guard let message, retryable, self.session != nil, !wasUp || p.autoReconnect else {
+                return self.endSession(message, untrustedCert: cert, server: p.address)
             }
-            if guarded, self.killSwitchPausedUntil == nil { self.killSwitch.update(server: ip, port: p.port, tunnel: nil) } // keep blocking, minus the dead tunnel
+            self.blockExceptServer() // keep blocking, minus the dead tunnel
+            switch self.rotation.next(wasUp: wasUp, unhealthy: t?.unhealthy == true, resume: self.hasBeenUp) {
+            case .giveUp:
+                let n = self.servers.count
+                return self.endSession(n > 1 ? "None of the \(n) servers could be reached. \(p.address): \(message)" : message)
+            case .now:
+                log("Trying \(self.servers[self.rotation.current].address)")
+                return self.startTunnel()
+            case .afterPause: break
+            }
             self.attempts += 1
             let delay = min(60, 1 << min(self.attempts, 6)) // 2, 4, 8, … 60 s
             var s = Status()
@@ -281,7 +323,7 @@ final class Server {
         stopSession("The user who connected is no longer at the console (logout or user switch); disconnecting")
     }
 
-    private func endSession(_ message: String?, untrustedCert: String? = nil) {
+    private func endSession(_ message: String?, untrustedCert: String? = nil, server: String? = nil) {
         session = nil
         retry?.cancel()
         retry = nil
@@ -290,6 +332,7 @@ final class Server {
         var s = Status()
         s.message = message ?? ""
         s.untrustedCert = untrustedCert
+        s.server = server
         publish(s)
     }
 

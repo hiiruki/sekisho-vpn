@@ -33,6 +33,7 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 - **Full tunnel** (all traffic) or **split tunnel** (only listed subnets or hostnames, or the **routes the server hands out**, as Windows clients get them) with **split DNS** (only listed domains)
 - **Kill switch** (full tunnel): blocks internet while the VPN is down, including during reconnects; can be paused for 2 minutes so a hotel or café Wi-Fi login page can load
 - **Auto-reconnect** after drops, sleep/wake or network changes (backoff 2 s → 60 s)
+- **Backup servers**: tried in order when the main one cannot be reached, on connect and after a drop
 - **Certificate pinning** for servers whose certificate macOS does not trust (self-signed / private CA), or **always** (only the pinned certificate, whatever macOS trusts), and a warning 14 days before the server certificate expires
 - **Health check**: an internal host that must be reachable through the VPN; the session reconnects when it is not
 - **IPv6 leak protection** in full-tunnel mode
@@ -115,7 +116,7 @@ gh attestation verify Sekisho-1.6.0.dmg --repo hiiruki/sekisho-vpn
 
 Every push to `main` and every pull request also runs `.github/workflows/e2e.yml`: a real SSTP tunnel against a
 SoftEther VPN Server on the runner (pinned certificate, crypto binding, MS-CHAPv2, routes, hostname routing, cleanup,
-session history) and the selftest, on macOS 15, 26 and 27 and on macOS 15 on Intel. The last two also build the DMG and
+session history, failover to a backup server) and the selftest, on macOS 15, 26 and 27 and on macOS 15 on Intel. The last two also build the DMG and
 start the universal app. GitHub no longer offers macOS 13 or 14 runners, so those are built for (minimum version 13.0) but not
 tested. What needs a real server, Wi-Fi or a person is in [docs/TESTING.md](docs/TESTING.md). Dependabot
 proposes Sparkle and GitHub Actions updates weekly. `main` and the `v*` tags are protected: signed commits only, no
@@ -125,6 +126,7 @@ force-push, tags cannot be moved or deleted.
 
 | Field | Meaning |
 |---|---|
+| Backup servers | Optional, comma-separated `host` or `host:port` (default: the main server's port), with the same username and password. When a server cannot be reached (no answer within 10 s, refused, error), the next one is tried right away. After a drop the same server comes first; a health check that keeps failing moves on to the next. Every connect starts with the main server again. Each server has its own pinned certificate. A wrong password or an untrusted certificate stops instead of trying the next |
 | Split tunnel | Empty: all traffic through the VPN. Otherwise subnets/IPs and hostnames, e.g. `10.10.0.0/16, intranet.hiiruki.moe`. Hostnames are resolved by the VPN's DNS (they are added to split DNS) and their addresses refreshed every 5 minutes |
 | Routes from the server | Split tunnel with the subnets and DNS suffix the server hands out over DHCP (DHCPINFORM through the tunnel, as Windows does; Windows RRAS and SoftEther answer), plus any listed under Split tunnel. No answer within 4 s: only the listed ones. Check the log for *Server routes: …* |
 | DNS domains | Split tunnel only: domains resolved by the VPN's DNS, e.g. `hiiruki.moe`. Other names use your normal DNS |
@@ -257,7 +259,8 @@ stateDiagram-v2
     [*] --> Disconnected
     Disconnected --> Connecting: connect
     Connecting --> Connected: PPP up, network configured
-    Connecting --> Disconnected: error on first attempt / auth / certificate
+    Connecting --> Connecting: unreachable, next backup server
+    Connecting --> Disconnected: no server left on first attempt / auth / certificate
     Connected --> Reconnecting: drop, server gone silent 45 s, network change
     Reconnecting --> Connecting: after 2, 4, 8 … 60 s
     Connected --> Disconnected: disconnect
@@ -269,7 +272,9 @@ stateDiagram-v2
 ```
 
 The daemon keeps the session (what you asked for) separate from the tunnel (one connection attempt). While
-reconnecting, the last server address is reused if DNS is unreachable, for example behind the kill switch.
+reconnecting, the last server address is reused if DNS is unreachable, for example behind the kill switch. With backup
+servers, their addresses are looked up at the start of the session for the same reason, and the kill switch only ever
+lets through the one being tried. The pause of 2, 4, 8 … 60 s comes after each round of all servers.
 
 ### Security model
 
