@@ -12,28 +12,20 @@ struct SSTPClientApp: App {
             MainView().environmentObject(vpn).environmentObject(vpn.traffic).environmentObject(updates)
         }
         .windowResizability(.contentSize)
+        .commands { AppCommands(vpn: vpn) { updates.check() } }
 
+        // for the classic look; the View menu opens them, so not the Window menu too
         Window("Session History", id: "history") {
             HistoryView().environmentObject(vpn)
         }
         .defaultSize(width: 760, height: 420)
-        .commands {
-            CommandGroup(after: .newItem) {
-                Button("Import Profile…") { vpn.importProfile() }
-                Button("Export Profile…") { vpn.exportProfile() }
-            }
-            CommandGroup(replacing: .appInfo) {
-                Button("About Sekisho") { showAbout() }
-                Button("Check for Updates…") { updates.check() }
-                Divider()
-                Button("Uninstall Helper…") { vpn.uninstallHelper() }.disabled(!vpn.helperReachable)
-            }
-        }
+        .commandsRemoved()
 
         Window("Diagnostics", id: "diagnostics") {
             DiagnosticsView().environmentObject(vpn).frame(minWidth: 480, minHeight: 360)
         }
         .defaultSize(width: 520, height: 600)
+        .commandsRemoved()
 
         Settings { SettingsView { updates.check() }.environmentObject(vpn) }
 

@@ -117,7 +117,7 @@ struct GlassView: View {
         Divider()
         Button("Duplicate Profile") { vpn.duplicateProfile(p.id) }.disabled(vpn.busy)
         Button("Export Profile…") { vpn.exportProfile(p) }
-        Button("Remove this profile", role: .destructive) { vpn.removeProfile(p.id) }.disabled(vpn.busy || vpn.profiles.count < 2)
+        Button("Remove Profile…", role: .destructive) { vpn.removeProfile(p.id) }.disabled(vpn.busy || vpn.profiles.count < 2)
     }
 
     private var form: some View {
@@ -152,7 +152,7 @@ struct GlassView: View {
                     Button("Export Profile…") { vpn.exportProfile() }
                     Button("Duplicate Profile") { vpn.duplicateProfile(vpn.selectedID) }
                     Divider()
-                    Button("Remove this profile", role: .destructive) { vpn.removeProfile(vpn.selectedID) }.disabled(vpn.profiles.count < 2)
+                    Button("Remove Profile…", role: .destructive) { vpn.removeProfile(vpn.selectedID) }.disabled(vpn.profiles.count < 2)
                 } label: {
                     Label("Profile actions", systemImage: "ellipsis")
                 }

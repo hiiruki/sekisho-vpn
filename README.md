@@ -42,7 +42,7 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 - **Save Report…**: one `.log` with the log, routes, DNS, interfaces and the last test for your VPN administrator (no passwords)
 - **Profile files**: export a profile as `.sekisho` (without the password) for colleagues; import or double-click to add
 - **Links** for Shortcuts, Raycast or Focus filters: `sekisho://connect?profile=Name`, `sekisho://disconnect`, `sekisho://toggle` (a link that disconnects asks first, unless you allow it once for all)
-- **Menu bar**: fixed-width ↑/↓ speed readout, its own icons for connecting and for a kill switch holding the internet, connect/disconnect per profile, **switch profiles** while connected; a **global shortcut** (⌃⌥⌘V, can be changed or turned off) toggles the VPN from any app
+- **Menu bar**: fixed-width ↑/↓ speed readout, its own icons for connecting and for a kill switch holding the internet, connect/disconnect per profile, **switch profiles** while connected; a **global shortcut** (⌃⌥⌘V, can be changed or turned off) toggles the VPN from any app. In the app, ⌘K connects or disconnects, ⌘T tests the connection and ⌘1–4 switch between profile, log, history and diagnostics
 - **No tunnel left behind**: Quit and ⌘Q disconnect first; if the app crashes or is force-quit, the helper disconnects after 30 s without an app; logging out or switching to another user disconnects too
 - **Bypass the VPN** (full tunnel): subnets or hostnames that keep using the normal network, e.g. for voice and video calls that stutter over SSTP
 - **Auto-connect** whenever the Mac is not on a trusted network: a trusted Wi-Fi name (needs Location permission: macOS hides Wi-Fi names otherwise) or an internal **trusted host** that answers only there (also on cable, no permission needed), with a **profile per Wi-Fi** if you like
@@ -312,8 +312,8 @@ lets through the one being tried. The pause of 2, 4, 8 … 60 s comes after each
 | `Sources/SSTPKit/System.swift` | utun, route lookup, undo journal, pf, kill switch |
 | `Sources/SSTPKit/IPC.swift` | Profile, Status, socket protocol, validation |
 | `Sources/sstpd/Server.swift` | Socket server, session supervisor (reconnect, kill switch), crash recovery |
-| `Sources/SSTPClient/` | SwiftUI app (`Glass.swift`: Liquid Glass window and Settings, `Views.swift`: classic window and shared parts), menu bar, Keychain, hotkey and Wi-Fi watcher (`Watchers.swift`) |
-| `Localization/` | Translations (`id.lproj`), copied into the app by `build-app.sh` |
+| `Sources/SSTPClient/` | SwiftUI app (`Glass.swift`: Liquid Glass window and Settings, `Views.swift`: classic window and shared parts, `Diagnostics.swift`: Test Connection, `Messages.swift`: what errors mean, `Commands.swift`: menus), menu bar, Keychain, hotkey and Wi-Fi watcher (`Watchers.swift`) |
+| `Localization/` | Translations (`id.lproj`, `ja.lproj`), copied into the app by `build-app.sh` |
 | `Sources/selftest/` | `swift run selftest` checks |
 
 ## Limits
