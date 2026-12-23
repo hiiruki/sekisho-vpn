@@ -120,6 +120,11 @@ struct GlassView: View {
         let fields = ProfileForm(p: vpn.currentBinding, passwordSaved: vpn.savedPasswords.contains(vpn.selectedID))
         return Form {
             if vpn.status.state == .connected { Section { TrafficView() } }
+            if let month = vpn.monthSummary {
+                Section {
+                    LabeledContent(vpn.monthIncomplete ? "This month (last 200 sessions)" : "This month") { month }
+                }
+            }
             Group {
                 Section { fields.account }
                 Section("Routing") { fields.routing }
