@@ -338,6 +338,7 @@ final class Server {
         var s = Status()
         s.message = message ?? ""
         s.untrustedCert = untrustedCert
+        s.profileName = last?.profileName // another one may be selected by the time this is read
         s.server = last?.server
         s.stage = last?.stage
         s.failure = last?.failure

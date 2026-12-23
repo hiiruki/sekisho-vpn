@@ -232,6 +232,9 @@ final class VPNModel: ObservableObject {
     var current: Profile { profiles[index] }
     /// The profile of the running session (status carries only its name).
     var sessionProfile: Profile? { profiles.first { $0.name == status.profileName } }
+    /// `status` for the window and the menu: what an ended session left behind (its error, a certificate to judge)
+    /// shows only while its own profile is selected.
+    var shownStatus: Status { busy || status.profileName ?? current.name == current.name ? status : Status() }
     var currentBinding: Binding<Profile> {
         Binding(get: { self.profiles[self.index] }, set: { self.profiles[self.index] = $0 })
     }
@@ -329,7 +332,7 @@ final class VPNModel: ObservableObject {
 
     private func notifyTransition(from a: Status, to b: Status) {
         guard a.state != b.state else { return }
-        let name = b.profileName ?? a.profileName ?? current.name // statuses after a session ends carry no profile
+        let name = b.profileName ?? a.profileName ?? current.name // a disconnect between two attempts names no profile
         let server = backupInUse(b) ?? backupInUse(a) ?? profiles.first { $0.name == name }?.server ?? name
         switch b.state {
         case .connected:
@@ -406,7 +409,7 @@ final class VPNModel: ObservableObject {
             if let s = status.retryIn { return String(localized: "Reconnecting in \(s) s. \(status.explanation)") }
             return status.stage?.progress ?? status.message
         case .disconnecting: return String(localized: "Disconnecting…")
-        case .disconnected: return status.message.isEmpty ? String(localized: "Disconnected") : status.explanation
+        case .disconnected: return shownStatus.message.isEmpty ? String(localized: "Disconnected") : status.explanation
         }
     }
 
@@ -776,7 +779,7 @@ final class VPNModel: ObservableObject {
     func exportDiagnostics() {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var profile = sessionProfile ?? current
+        var profile = (busy ? sessionProfile : nil) ?? current
         profile.password = ""
         let head = """
         Sekisho \(appVersion), \

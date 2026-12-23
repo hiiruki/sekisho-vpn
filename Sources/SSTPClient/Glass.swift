@@ -221,7 +221,7 @@ private struct ConnectionBar: View {
             KillSwitchPauseBanner()
             CertExpiryWarning()
             if !vpn.busy { ProfileProblem(p: vpn.current) }
-            if let cert = vpn.status.untrustedCert, vpn.status.state == .disconnected { CertificatePrompt(sha256: cert) }
+            if let cert = vpn.shownStatus.untrustedCert, !vpn.busy { CertificatePrompt(sha256: cert) }
 
             HStack(spacing: 12) {
                 if vpn.busy, !connected {
@@ -232,10 +232,10 @@ private struct ConnectionBar: View {
                         .accessibilityHidden(true) // the status line next to it says the same
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vpn.status.profileName ?? vpn.current.name).font(.headline)
+                    Text(vpn.shownStatus.profileName ?? vpn.current.name).font(.headline)
                     Text(vpn.statusLine).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .help(vpn.status.message)
+                        .help(vpn.shownStatus.message)
                 }
                 if let ok = vpn.status.reachable, let host = vpn.sessionProfile?.healthCheck { HealthBadge(host: host, ok: ok) }
                 Spacer()

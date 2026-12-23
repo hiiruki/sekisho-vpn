@@ -80,6 +80,7 @@ profile = {
 send({"cmd": "connect", "profile": dict(profile, pinnedCert="00" * 32)})
 st = wait(lambda st: st["state"] == "disconnected" and st.get("message"), 60)
 check("does not match the pinned certificate" in st["message"], "wrong pin refused: " + st["message"])
+check(st.get("profileName") == "e2e", "the failure names its profile")
 
 def connect(p, what):
     # SoftEther on the runners now and then never answers PPP authentication; a second attempt gets through

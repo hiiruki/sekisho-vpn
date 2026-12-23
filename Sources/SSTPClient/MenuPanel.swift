@@ -17,7 +17,7 @@ struct MenuPanel: View {
                     .font(.title2)
                     .foregroundStyle(connected ? Color.green : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vpn.status.profileName ?? vpn.current.name).font(.headline)
+                    Text(vpn.shownStatus.profileName ?? vpn.current.name).font(.headline)
                     Text(vpn.statusLine).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
