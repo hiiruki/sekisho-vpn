@@ -105,8 +105,8 @@ for _ in range(75):  # a first lookup can time out (30 s) and is retried every 1
 check(f"interface: {ifname}" in out("route", "-n", "get", "example.com"), f"example.com routed via {ifname}")
 code = out("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", "http://example.com/")
 check(code == "200", f"HTTP through the tunnel ({code})")
-st = wait(lambda st: st.get("reachable") is not None, 40)
-check(st["reachable"], "health check example.com:80 reachable through the tunnel")
+wait(lambda st: st.get("reachable"), 90)  # the first check can come before the VPN's DNS answers; the next is 30 s later
+print("ok: health check example.com:80 reachable through the tunnel")
 
 send({"cmd": "disconnect"})
 wait(lambda st: st["state"] == "disconnected", 15)
