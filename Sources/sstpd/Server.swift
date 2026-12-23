@@ -161,7 +161,7 @@ final class Server {
             stopSession(nil)
         case .connect:
             guard session == nil, tunnel == nil, let p = req.profile else { return }
-            if let problem = p.problem { return endSession(problem) }
+            if let problem = p.problem { return endSession("Invalid profile: \(problem)") }
             session = p
             var uid: uid_t = 0, gid: gid_t = 0
             sessionOwner = getpeereid(c, &uid, &gid) == 0 ? uid : nil
@@ -246,19 +246,20 @@ final class Server {
         }
         t.onEnded = { [weak self, weak t] message, retryable in
             guard let self else { return }
-            let cert = t?.untrustedCert
+            let cert = t?.untrustedCert, last = t?.status ?? Status()
             self.tunnel = nil
-            self.recordSession(dropped: message != nil, reason: message ?? "") // nil = ended on request
+            self.recordSession(dropped: message != nil, reason: message ?? "", failure: last.failure) // nil = ended on request
             // reconnect only a session that was up and dropped on its own; otherwise errors go to the user once no
             // server is left to try
             guard let message, retryable, self.session != nil, !wasUp || p.autoReconnect else {
-                return self.endSession(message, untrustedCert: cert, server: p.address)
+                return self.endSession(message, untrustedCert: cert, last: last)
             }
             self.blockExceptServer() // keep blocking, minus the dead tunnel
             switch self.rotation.next(wasUp: wasUp, unhealthy: t?.unhealthy == true, resume: self.hasBeenUp) {
             case .giveUp:
                 let n = self.servers.count
-                return self.endSession(n > 1 ? "None of the \(n) servers could be reached. \(p.address): \(message)" : message)
+                return self.endSession(n > 1 ? "None of the \(n) servers could be reached. \(p.address): \(message)" : message,
+                                       last: last, triedServers: n > 1 ? n : nil)
             case .now:
                 log("Trying \(self.servers[self.rotation.current].address)")
                 return self.startTunnel()
@@ -270,6 +271,10 @@ final class Server {
             s.state = .connecting
             s.profileName = p.name
             s.message = "Reconnecting in \(delay)s: \(message)"
+            s.server = last.server
+            s.stage = last.stage
+            s.failure = last.failure
+            s.retryIn = delay
             log(s.message)
             self.publish(s)
             let w = DispatchWorkItem { [weak self] in
@@ -323,7 +328,8 @@ final class Server {
         stopSession("The user who connected is no longer at the console (logout or user switch); disconnecting")
     }
 
-    private func endSession(_ message: String?, untrustedCert: String? = nil, server: String? = nil) {
+    /// `last`: the final status of the tunnel that failed, for what went wrong and where.
+    private func endSession(_ message: String?, untrustedCert: String? = nil, last: Status? = nil, triedServers: Int? = nil) {
         session = nil
         retry?.cancel()
         retry = nil
@@ -332,7 +338,10 @@ final class Server {
         var s = Status()
         s.message = message ?? ""
         s.untrustedCert = untrustedCert
-        s.server = server
+        s.server = last?.server
+        s.stage = last?.stage
+        s.failure = last?.failure
+        s.triedServers = triedServers
         publish(s)
     }
 
@@ -348,11 +357,11 @@ final class Server {
 
     /// History entry for the tunnel that just ended, if it had been up. Kept by the helper in a root-owned file, so
     /// sessions are recorded while no GUI runs.
-    private func recordSession(dropped: Bool, reason: String) {
+    private func recordSession(dropped: Bool, reason: String, failure: Failure? = nil) {
         guard let c = connectedStatus, let since = c.since else { return }
         connectedStatus = nil
         history.insert(Session(profile: c.profileName ?? "", start: since, end: Date().timeIntervalSince1970,
-                               rx: c.rxBytes, tx: c.txBytes, dropped: dropped, reason: reason), at: 0)
+                               rx: c.rxBytes, tx: c.txBytes, dropped: dropped, reason: reason, failure: failure), at: 0)
         if history.count > 200 { history.removeLast(history.count - 200) }
         saveHistory()
         broadcast(Event(sessions: history))

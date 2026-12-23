@@ -39,8 +39,8 @@ final class PPP {
     var onAuthenticated: ([UInt8]) -> Void = { _ in } // HLAK for SSTP crypto binding
     var onUp: (IPConfig) -> Void = { _ in }
     var onIP: ([UInt8]) -> Void = { _ in }
-    var onFail: (String) -> Void = { _ in }
-    var onAuthFailed: (String) -> Void = { _ in } // retrying would fail the same way (and may lock the account)
+    var onFail: (String, Failure) -> Void = { _, _ in }
+    var onAuthFailed: (String, Failure) -> Void = { _, _ in } // retrying would fail the same way (and may lock the account)
 
     private let queue: DispatchQueue
     private let username: String
@@ -177,7 +177,7 @@ final class PPP {
             sendLCPRequest()
         case 5:
             tx(0xC021, 6, p.id)
-            onFail("Server closed the PPP link")
+            onFail("Server closed the PPP link", .closed)
         case 9:
             tx(0xC021, 10, p.id, be32(magic) + p.data.dropFirst(4))
         default:
@@ -200,7 +200,7 @@ final class PPP {
         guard peerAuth, let p = Pkt(b) else { return }
         switch p.code {
         case 1:
-            guard p.data.count >= 17, p.data[0] == 16 else { return onFail("Malformed CHAP challenge") }
+            guard p.data.count >= 17, p.data[0] == 16 else { return onFail("Malformed CHAP challenge", .settings) }
             let auth = Array(p.data[1..<17])
             let peer = (0..<16).map { _ in UInt8.random(in: 0...255) }
             let nt = MSCHAPv2.ntResponse(challenge: MSCHAPv2.challengeHash(peer: peer, auth: auth, user: username), password: password)
@@ -210,12 +210,13 @@ final class PPP {
             guard let c = chap else { return }
             let expected = MSCHAPv2.authenticatorResponse(password: password, ntResponse: c.nt, peer: c.peer, auth: c.auth, user: username)
             guard String(decoding: p.data, as: UTF8.self).uppercased().hasPrefix(expected) else {
-                return onAuthFailed("Server failed mutual authentication")
+                return onAuthFailed("Server failed mutual authentication", .unprovenServer)
             }
             onAuthenticated(MSCHAPv2.hlak(password: password, ntResponse: c.nt))
             startIPCP()
         case 4:
-            onAuthFailed("Authentication failed: " + String(decoding: p.data, as: UTF8.self))
+            let why = String(decoding: p.data, as: UTF8.self)
+            onAuthFailed("Authentication failed: " + why, Failure(chap: why))
         default:
             break
         }
@@ -262,14 +263,14 @@ final class PPP {
             sendIPCPRequest()
         case 4:
             for (t, _) in options(p.data) {
-                if t == 3 { return onFail("Server rejected IP address negotiation") }
+                if t == 3 { return onFail("Server rejected IP address negotiation", .settings) }
                 if t == 129 { wantDNS[0] = false }
                 if t == 131 { wantDNS[1] = false }
             }
             sendIPCPRequest()
         case 5:
             tx(0x8021, 6, p.id)
-            onFail("Server closed the PPP link")
+            onFail("Server closed the PPP link", .closed)
         default:
             break
         }
@@ -277,7 +278,7 @@ final class PPP {
 
     private func ipcpMaybeOpen() {
         guard ipcpOurAcked, ipcpPeerAcked, !ipcpOpen else { return }
-        guard ourIP != zeroIP else { return onFail("Server did not assign an IP address") }
+        guard ourIP != zeroIP else { return onFail("Server did not assign an IP address", .settings) }
         ipcpOpen = true
         stop()
         onUp(IPConfig(local: ourIP, remote: peerIP == zeroIP ? ourIP : peerIP,

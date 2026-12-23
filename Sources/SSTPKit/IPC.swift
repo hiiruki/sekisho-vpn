@@ -5,7 +5,7 @@ import Foundation
 
 public let daemonSocketPath = ProcessInfo.processInfo.environment["SSTPD_SOCKET"] ?? "/var/run/sekisho.sock"
 /// Bump when Event/Status or helper behavior change, so the GUI asks to update the installed helper.
-public let protocolVersion = 11
+public let protocolVersion = 12
 
 public struct Profile: Codable, Equatable, Identifiable {
     public var id = UUID()
@@ -115,19 +115,25 @@ public struct Profile: Codable, Equatable, Identifiable {
 
     public var healthTarget: (host: String, port: UInt16)? { parseHostPort(healthCheck) }
 
+    /// What is wrong with a profile; the app has its own, translated texts for these.
+    public enum Problem: Equatable {
+        case server, port, killSwitchWithBypass, pin
+        case backupServer(String), route(String), bypass(String), domain(String), healthCheck(String)
+    }
+
     /// Checked by the root daemon (trust boundary): routes and domains end up in `route` and `scutil` input.
-    public var problem: String? {
-        if server.isEmpty || server.contains(where: { $0.isWhitespace || $0 == "/" }) { return "Server is required" }
-        if port == 0 { return "Port is required" }
-        if let bad = tokens(backupServers).first(where: { backup($0) == nil }) { return "Invalid backup server: \(bad)" }
-        if let bad = routeList.first(where: { parseCIDR($0) == nil && !isHostname($0) }) { return "Invalid subnet or hostname: \(bad)" }
-        if let bad = bypassList.first(where: { parseCIDR($0) == nil && !isHostname($0) }) { return "Invalid subnet or hostname to bypass: \(bad)" }
-        if killSwitch, !bypassList.isEmpty { return "The kill switch would block the bypassed traffic; use one or the other" }
-        if let bad = domainList.first(where: { !isDomainName($0) }) { return "Invalid domain: \(bad)" }
-        if !healthCheck.trimmingCharacters(in: .whitespaces).isEmpty, healthTarget == nil { return "Invalid health check: \(healthCheck)" }
+    public var problem: Problem? {
+        if server.isEmpty || server.contains(where: { $0.isWhitespace || $0 == "/" }) { return .server }
+        if port == 0 { return .port }
+        if let bad = tokens(backupServers).first(where: { backup($0) == nil }) { return .backupServer(bad) }
+        if let bad = routeList.first(where: { parseCIDR($0) == nil && !isHostname($0) }) { return .route(bad) }
+        if let bad = bypassList.first(where: { parseCIDR($0) == nil && !isHostname($0) }) { return .bypass(bad) }
+        if killSwitch, !bypassList.isEmpty { return .killSwitchWithBypass }
+        if let bad = domainList.first(where: { !isDomainName($0) }) { return .domain(bad) }
+        if !healthCheck.trimmingCharacters(in: .whitespaces).isEmpty, healthTarget == nil { return .healthCheck(healthCheck) }
         let pins = (pinnedCert.map { [$0] } ?? []) + backupPins.values
         if pins.map({ $0.replacingOccurrences(of: ":", with: "") }).contains(where: { $0.count != 64 || !$0.allSatisfy(\.isHexDigit) }) {
-            return "Invalid pinned certificate"
+            return .pin
         }
         return nil
     }
@@ -195,6 +201,32 @@ public enum State: String, Codable {
     case disconnected, connecting, connected, disconnecting
 }
 
+/// The steps of a connection attempt, in order.
+public enum Stage: String, Codable, CaseIterable {
+    case name, port, certificate, sstp, login, address
+}
+
+/// Why a connection failed, for the app to explain in the user's language. The log has the details in English.
+public enum Failure: String, Codable {
+    case nameNotFound, refused, noAnswer, noNetwork, tls, certificate, wrongPin, notSSTP, sessionRefused
+    case login, passwordExpired, accountRefused, unprovenServer, settings, closed, lost, silent, healthCheck, networkSetup, other
+
+    /// A kind that only a newer helper knows must not make the whole status unreadable.
+    public init(from decoder: Decoder) throws {
+        self = Failure(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+    }
+
+    /// From an MS-CHAPv2 failure message, "E=691 R=0 C=… V=3 M=…" (RFC 2759, section 6).
+    public init(chap message: String) {
+        let code = message.components(separatedBy: "E=").dropFirst().first.map { $0.prefix(while: \.isNumber) }
+        switch code {
+        case "648": self = .passwordExpired
+        case "646", "647", "649": self = .accountRefused // hours, disabled, no dial-in permission
+        default: self = .login
+        }
+    }
+}
+
 public struct Status: Codable, Equatable {
     public var state: State = .disconnected
     public var message = ""
@@ -212,6 +244,10 @@ public struct Status: Codable, Equatable {
     public var certExpires: Double? // epoch seconds: notAfter of the server certificate
     public var serverCert: String? // SHA-256 of the certificate this connection accepted, for "Always pin"
     public var server: String? // `Profile.address` of the server this is about: the main one or a backup
+    public var stage: Stage? // how far the attempt is, or was when it failed
+    public var failure: Failure? // why it ended, or why it reconnects
+    public var retryIn: Int? // seconds until the next attempt, as of this status
+    public var triedServers: Int? // no server could be reached, out of this many
 
     public init() {}
 }
@@ -224,8 +260,9 @@ public struct Session: Codable, Identifiable, Equatable {
     public var rx: UInt64, tx: UInt64
     public var dropped: Bool
     public var reason: String
+    public var failure: Failure? // nil: disconnected on request, or recorded before 1.10
 
-    public init(profile: String, start: Double, end: Double, rx: UInt64, tx: UInt64, dropped: Bool, reason: String) {
+    public init(profile: String, start: Double, end: Double, rx: UInt64, tx: UInt64, dropped: Bool, reason: String, failure: Failure? = nil) {
         self.profile = profile
         self.start = start
         self.end = end
@@ -233,6 +270,7 @@ public struct Session: Codable, Identifiable, Equatable {
         self.tx = tx
         self.dropped = dropped
         self.reason = reason
+        self.failure = failure
     }
 }
 

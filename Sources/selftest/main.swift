@@ -1,6 +1,20 @@
 import Foundation
 @testable import SSTPKit
 
+// selftest --test-connection <host> <port> <user> <password> <pin or ->: the app's Test Connection, for scripts/e2e.sh
+if CommandLine.arguments.dropFirst().first == "--test-connection" {
+    let a = CommandLine.arguments
+    var p = Profile()
+    (p.server, p.port, p.username, p.password) = (a[2], UInt16(a[3])!, a[4], a[5])
+    if a[6] != "-" { p.pinnedCert = a[6] }
+    let t = Tunnel(profile: p, queue: .main, connectTimeout: 10, test: true)
+    t.onEnded = { message, _ in
+        print("stage=\(t.status.stage?.rawValue ?? "-") failure=\(t.status.failure?.rawValue ?? "-") ip=\(t.status.localIP ?? "-") \(message ?? "")")
+        exit(message == nil ? 0 : 1)
+    }
+    t.start()
+    dispatchMain()
+}
 
 var failures = 0
 func check(_ ok: Bool, _ what: String = "", line: Int = #line) {
@@ -59,7 +73,7 @@ func pppNegotiation() {
     ppp.send = { sent.append($0) }
     ppp.onAuthenticated = { hlak = $0 }
     ppp.onUp = { up = $0 }
-    ppp.onFail = { check(false, $0) }
+    ppp.onFail = { message, _ in check(false, message) }
     defer { ppp.stop() }
 
     func frame(_ proto: UInt16, _ code: UInt8, _ id: UInt8, _ data: [UInt8]) -> [UInt8] {
@@ -234,6 +248,16 @@ for bad in ["vpn2.hiiruki.moe:0", "a b/c", "vpn2:70000", "-n"] {
     multi.backupServers = bad
     check(multi.problem != nil, "backup server \(bad)")
 }
+
+// Why a connection failed
+check(Failure(chap: "E=691 R=0 C=00112233445566778899AABBCCDDEEFF V=3 M=Access denied") == .login)
+check(Failure(chap: "E=648 R=0 V=3") == .passwordExpired && Failure(chap: "E=649 R=0 V=3") == .accountRefused && Failure(chap: "") == .login)
+var failed = Status()
+failed.failure = .refused
+failed.stage = .port
+let failedJSON = String(decoding: encodeLine(failed), as: UTF8.self)
+check(try! JSONDecoder().decode(Status.self, from: Data(failedJSON.utf8)) == failed)
+check(try! JSONDecoder().decode(Status.self, from: Data(failedJSON.replacingOccurrences(of: "refused", with: "fromTheFuture").utf8)).failure == .other)
 
 var one = ServerRotation(count: 1)
 check(one.next(wasUp: false, unhealthy: false, resume: false) == .giveUp, "a single server: first-attempt errors go to the user")

@@ -30,13 +30,8 @@ struct HistoryTable: View {
             TableColumn("Duration") { s in Text(duration(s.end - s.start)).monospacedDigit() }.width(min: 60, ideal: 70)
             TableColumn("Down") { s in Text(bytes(Double(s.rx))).monospacedDigit() }.width(min: 60, ideal: 75)
             TableColumn("Up") { s in Text(bytes(Double(s.tx))).monospacedDigit() }.width(min: 60, ideal: 75)
-            TableColumn("Ended") { s in ending(s).help(s.reason) }
+            TableColumn("Ended") { s in Text(s.ending).help(s.ending) }
         }
-    }
-
-    private func ending(_ s: Session) -> Text {
-        if s.dropped { return Text("Dropped: \(s.reason)") }
-        return s.reason.isEmpty ? Text("Disconnected") : Text(s.reason)
     }
 }
 

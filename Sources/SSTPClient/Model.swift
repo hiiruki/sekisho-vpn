@@ -339,16 +339,16 @@ final class VPNModel: ObservableObject {
         case .connecting where a.state == .connected:
             dropped = true
             let guarded = profiles.first { $0.name == name }.map { $0.killSwitch && $0.isFullTunnel } == true
-            notify(String(localized: "Connection to \(server) lost"), b.message, category: guarded ? "portal" : nil)
+            notify(String(localized: "Connection to \(server) lost"), b.explanation, category: guarded ? "portal" : nil)
         case .disconnected:
             dropped = false
             if b.untrustedCert != nil {
                 notify(String(localized: "Couldn't connect to \(server)"),
                        String(localized: "The server's certificate is not trusted. Open Sekisho to review it."))
             } else if b.message.isEmpty || a.state == .connected { // user-requested, or an established tunnel ended
-                notify(String(localized: "Disconnected from \(server)"), b.message, category: b.message.isEmpty ? nil : "retry")
+                notify(String(localized: "Disconnected from \(server)"), b.explanation, category: b.message.isEmpty ? nil : "retry")
             } else { // ended before ever connecting: resolve, TLS, auth, timeout…
-                notify(String(localized: "Couldn't connect to \(server)"), b.message, category: "retry")
+                notify(String(localized: "Couldn't connect to \(server)"), b.explanation, category: "retry")
             }
         default:
             break
@@ -402,8 +402,11 @@ final class VPNModel: ObservableObject {
             guard let ip = status.localIP else { return String(localized: "Connected") }
             guard let backup = backupInUse(status) else { return String(localized: "Connected — \(ip)") }
             return String(localized: "Connected — \(ip), backup server \(backup)")
-        case .connecting, .disconnecting: return status.message
-        case .disconnected: return status.message.isEmpty ? String(localized: "Disconnected") : status.message
+        case .connecting:
+            if let s = status.retryIn { return String(localized: "Reconnecting in \(s) s. \(status.explanation)") }
+            return status.stage?.progress ?? status.message
+        case .disconnecting: return String(localized: "Disconnecting…")
+        case .disconnected: return status.message.isEmpty ? String(localized: "Disconnected") : status.explanation
         }
     }
 
@@ -635,7 +638,7 @@ final class VPNModel: ObservableObject {
             return
         }
         if let problem = p.problem {
-            alert(String(localized: "Cannot import “\(p.name)”"), problem)
+            alert(String(localized: "Cannot import “\(p.name)”"), problem.text)
             return
         }
         let address = "\(p.server):\(p.port)"

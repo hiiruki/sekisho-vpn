@@ -22,7 +22,8 @@ public final class Tunnel {
     private let q: DispatchQueue
     private let fallbackIP: String?
     private let connectTimeout: Int?
-    private var status = Status()
+    private let test: Bool
+    public private(set) var status = Status()
     private var ended = false
 
     private var conn: NWConnection?
@@ -59,17 +60,20 @@ public final class Tunnel {
     private static let ipv6Anchor = "com.apple/sekisho.ipv6"
 
     /// `fallbackIP`: used when DNS is unavailable (e.g. behind the kill switch). `connectTimeout`: seconds for the TCP
-    /// connection, when there is another server to try instead of waiting.
-    public init(profile: Profile, queue: DispatchQueue, fallbackIP: String? = nil, connectTimeout: Int? = nil) {
+    /// connection, when there is another server to try instead of waiting. `test`: log in, get an address and hang up,
+    /// without touching this Mac's network, so it needs no root; it succeeded if it ends with a `localIP`.
+    public init(profile: Profile, queue: DispatchQueue, fallbackIP: String? = nil, connectTimeout: Int? = nil, test: Bool = false) {
         self.profile = profile
         self.q = queue
         self.fallbackIP = fallbackIP
         self.connectTimeout = connectTimeout
+        self.test = test
         status.profileName = profile.name
         status.server = profile.address
     }
 
     public func start() {
+        status.stage = .name
         set(.connecting, "Resolving \(profile.server)…")
         let host = profile.server, fallback = fallbackIP
         DispatchQueue.global().async { [weak self] in
@@ -82,7 +86,7 @@ public final class Tunnel {
                     log("Cannot resolve \(host); using last known address \(fallback)")
                     self.connect(fallback)
                 } else {
-                    self.finish("Cannot resolve \(host)")
+                    self.finish("Cannot resolve \(host)", .nameNotFound)
                 }
             }
         }
@@ -116,6 +120,7 @@ public final class Tunnel {
         guard !ended, let port = NWEndpoint.Port(rawValue: profile.port) else { return finish("Invalid port", retryable: false) }
         serverIP = ip
         onAddress(ip)
+        status.stage = .port
         set(.connecting, "Connecting to \(ip):\(profile.port)…")
 
         let tls = NWProtocolTLS.Options()
@@ -124,6 +129,7 @@ public final class Tunnel {
         if resolveIPv4Literal(profile.server) == nil { sec_protocol_options_set_tls_server_name(sec, profile.server) }
         sec_protocol_options_set_verify_block(sec, { [weak self] _, trust, complete in
             guard let self else { return complete(false) }
+            self.status.stage = .certificate
             let t = sec_trust_copy_ref(trust).takeRetainedValue()
             guard let leaf = (SecTrustCopyCertificateChain(t) as? [SecCertificate])?.first else { return complete(false) }
             let der = SecCertificateCopyData(leaf) as Data
@@ -153,10 +159,13 @@ public final class Tunnel {
             case .ready: self.onReady()
             case .failed(let e), .waiting(let e):
                 if let fp = self.untrustedCert {
-                    let why = self.profile.pinnedCert == nil ? "is not trusted by macOS" : "does not match the pinned certificate"
-                    self.finish("Server certificate \(why) (SHA-256 \(fp.prefix(16))…)", retryable: false)
+                    let pinned = self.profile.pinnedCert != nil
+                    let why = pinned ? "does not match the pinned certificate" : "is not trusted by macOS"
+                    self.finish("Server certificate \(why) (SHA-256 \(fp.prefix(16))…)", pinned ? .wrongPin : .certificate, retryable: false)
                 } else {
-                    self.finish("Cannot reach server: \(e)")
+                    let failure = Self.failure(e)
+                    if failure == .tls { self.status.stage = .certificate } // the port had answered
+                    self.finish("Cannot reach server: \(Self.describe(e))", failure)
                 }
             default: break
             }
@@ -165,8 +174,26 @@ public final class Tunnel {
         c.start(queue: q)
     }
 
+    private static func failure(_ e: NWError) -> Failure {
+        switch e {
+        case .posix(.ECONNREFUSED): return .refused
+        case .posix(.ETIMEDOUT): return .noAnswer
+        case .posix(.ENETDOWN), .posix(.ENETUNREACH), .posix(.EHOSTDOWN), .posix(.EHOSTUNREACH): return .noNetwork
+        case .tls, .posix(.ECONNRESET), .posix(.ENOTCONN), .posix(.EPIPE): return .tls // hung up during the handshake
+        case .dns: return .nameNotFound
+        default: return .other
+        }
+    }
+
+    /// "Connection refused" rather than "POSIXErrorCode(rawValue: 61): Connection refused".
+    private static func describe(_ e: NWError) -> String {
+        if case .posix(let code) = e { return String(cString: strerror(code.rawValue)) }
+        return "\(e)"
+    }
+
     private func onReady() {
         guard !ended else { return }
+        status.stage = .sstp
         set(.connecting, "Negotiating SSTP…")
         let host = profile.port == 443 ? profile.server : "\(profile.server):\(profile.port)"
         let req = "SSTP_DUPLEX_POST /sra_{BA195980-CD49-458b-9E23-C84EE0ADCD75}/ HTTP/1.1\r\n"
@@ -178,7 +205,7 @@ public final class Tunnel {
 
     private func send(_ b: [UInt8], then done: (() -> Void)? = nil) {
         conn?.send(content: Data(b), completion: .contentProcessed { [weak self] err in
-            if let err { self?.finish("Send failed: \(err)") }
+            if let err { self?.finish("Send failed: \(Self.describe(err))", .lost) }
             done?()
         })
     }
@@ -191,8 +218,8 @@ public final class Tunnel {
                 self.lastRx = Date()
                 self.process()
             }
-            if let error { return self.finish("Connection error: \(error)") }
-            if isComplete { return self.finish("Server closed the connection") }
+            if let error { return self.finish("Connection error: \(Self.describe(error))", .lost) }
+            if isComplete { return self.finish("Server closed the connection", .closed) }
             self.receive()
         }
     }
@@ -203,7 +230,7 @@ public final class Tunnel {
             let head = String(decoding: rx[..<end], as: UTF8.self)
             rx.removeFirst(end + 4)
             let line = head.components(separatedBy: "\r\n").first ?? ""
-            guard line.hasPrefix("HTTP/1.1 200") else { return finish("Server rejected SSTP handshake: \(line)") }
+            guard line.hasPrefix("HTTP/1.1 200") else { return finish("Server rejected SSTP handshake: \(line)", .notSSTP) }
             httpDone = true
             send(SSTP.control(SSTP.Msg.connectRequest, [(1, [0, 1])])) // encapsulated protocol: PPP
         }
@@ -213,21 +240,21 @@ public final class Tunnel {
     private func handle(_ pkt: SSTP.Packet) {
         switch pkt {
         case .invalid:
-            finish("Malformed SSTP packet")
+            finish("Malformed SSTP packet", .settings)
         case .data(let d):
             ppp?.receive(d)
         case .control(let type, let attrs):
             switch type {
             case SSTP.Msg.connectAck:
-                guard let v = attrs[4], v.count >= 36 else { return finish("Malformed Call Connect Ack") }
+                guard let v = attrs[4], v.count >= 36 else { return finish("Malformed Call Connect Ack", .settings) }
                 hashBitmask = v[3] & 2 != 0 ? 2 : 1
                 nonce = Array(v[4..<36])
                 startPPP()
-            case SSTP.Msg.connectNak: finish("Server refused the SSTP call")
-            case SSTP.Msg.abort: finish("Server aborted the call")
+            case SSTP.Msg.connectNak: finish("Server refused the SSTP call", .sessionRefused)
+            case SSTP.Msg.abort: finish("Server aborted the call", status.stage == .sstp ? .sessionRefused : .closed)
             case SSTP.Msg.disconnect:
                 send(SSTP.control(SSTP.Msg.disconnectAck))
-                finish("Server closed the session")
+                finish("Server closed the session", .closed)
             case SSTP.Msg.disconnectAck: finish(nil)
             case SSTP.Msg.echoRequest: send(SSTP.control(SSTP.Msg.echoResponse))
             case SSTP.Msg.echoResponse:
@@ -241,14 +268,14 @@ public final class Tunnel {
     /// Every 10 s: keepalive, plus dead-peer detection (e.g. after sleep or a Wi-Fi change the TCP socket can hang silently).
     private func onTick() {
         guard !ended else { return }
-        if status.state == .connecting, Date().timeIntervalSince(started) > 45 { return finish("Connection timed out") }
+        if status.state == .connecting, Date().timeIntervalSince(started) > 45 { return finish("Connection timed out", .noAnswer) }
         guard httpDone else { return }
         sendEcho()
         ticks += 1
         // every 5 min: follow DNS changes of split-tunnel hostnames; every tick while one could not be resolved yet
         if ticks % 30 == 0 || !unresolvedHosts.isEmpty { routeHosts() }
         if ticks % 3 == 0 { checkHealth() }
-        if Date().timeIntervalSince(lastRx) > 45 { finish("Server stopped responding") }
+        if Date().timeIntervalSince(lastRx) > 45 { finish("Server stopped responding", .silent) }
     }
 
     private func sendEcho() {
@@ -259,19 +286,26 @@ public final class Tunnel {
     // MARK: PPP + network
 
     private func startPPP() {
+        status.stage = .login
         set(.connecting, "Authenticating…")
         let p = PPP(username: profile.username, password: profile.password, queue: q)
         p.send = { [weak self] in self?.send(SSTP.data($0)) }
         p.onAuthenticated = { [weak self] hlak in
             guard let self else { return }
-            guard !self.serverCert.isEmpty else { return self.finish("No server certificate for crypto binding") }
+            guard !self.serverCert.isEmpty else { return self.finish("No server certificate for crypto binding", .settings) }
+            self.status.stage = .address
             log("Authenticated; sending crypto binding")
             self.send(SSTP.callConnected(nonce: self.nonce, cert: self.serverCert, bitmask: self.hashBitmask, hlak: hlak))
         }
-        p.onUp = { [weak self] in self?.bringUp($0) }
+        p.onUp = { [weak self] cfg in
+            guard let self else { return }
+            guard self.test else { return self.bringUp(cfg) }
+            self.status.localIP = cfg.local.map(String.init).joined(separator: ".")
+            self.stop()
+        }
         p.onIP = { [weak self] in self?.receiveIP($0) }
-        p.onFail = { [weak self] in self?.finish($0) }
-        p.onAuthFailed = { [weak self] in self?.finish($0, retryable: false) }
+        p.onFail = { [weak self] in self?.finish($0, $1) }
+        p.onAuthFailed = { [weak self] in self?.finish($0, $1, retryable: false) }
         ppp = p
         p.start()
     }
@@ -317,11 +351,11 @@ public final class Tunnel {
                 do {
                     try self.configure(name: name, local: local, remote: remote, mtu: cfg.mtu, dns: dns, server: info)
                 } catch {
-                    self.finish("Network setup failed: \(error)")
+                    self.finish("Network setup failed: \(error)", .networkSetup)
                 }
             }
         } catch {
-            finish("Network setup failed: \(error)")
+            finish("Network setup failed: \(error)", .networkSetup)
         }
     }
 
@@ -373,6 +407,7 @@ public final class Tunnel {
         status.localIP = local
         status.dns = dnsApplied ? dns : []
         status.since = Date().timeIntervalSince1970
+        status.stage = nil
         set(.connected, "Connected")
 
         let t = DispatchSource.makeTimerSource(queue: q)
@@ -516,7 +551,7 @@ public final class Tunnel {
         status.reachable = ok // published with the next rate sample
         if healthFailures >= 3, profile.autoReconnect {
             unhealthy = true
-            finish("Health check failed: \(profile.healthCheck) unreachable for 90 s")
+            finish("Health check failed: \(profile.healthCheck) unreachable for 90 s", .healthCheck)
         }
     }
 
@@ -548,14 +583,15 @@ public final class Tunnel {
         _ = frame.withUnsafeBytes { write(utunFD, $0.baseAddress, frame.count) }
     }
 
-    private func finish(_ message: String?, retryable: Bool = true) {
+    private func finish(_ message: String?, _ failure: Failure? = nil, retryable: Bool = true) {
         guard !ended else { return }
         ended = true
+        status.failure = failure
         tick?.cancel()
         statsTimer?.cancel()
         ppp?.stop()
         ppp = nil
-        undo.runAll()
+        if !test { undo.runAll() } // a test changed nothing, and the journal could be the helper's
         if dnsApplied { flushDNSCache() }
         utunSource?.cancel()
         utunSource = nil

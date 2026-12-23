@@ -235,7 +235,9 @@ struct ProfileProblem: View {
     let p: Profile
 
     var body: some View {
-        if !p.server.isEmpty, let problem = p.problem { Text(problem).font(.caption).foregroundStyle(.red) }
+        if !p.server.isEmpty, let problem = p.problem {
+            Note(Text(problem.text), "exclamationmark.triangle.fill", .red).font(.caption).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

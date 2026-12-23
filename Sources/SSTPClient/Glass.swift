@@ -233,7 +233,9 @@ private struct ConnectionBar: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(vpn.status.profileName ?? vpn.current.name).font(.headline)
-                    Text(vpn.statusLine).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                    Text(vpn.statusLine).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(vpn.status.message)
                 }
                 if let ok = vpn.status.reachable, let host = vpn.sessionProfile?.healthCheck { HealthBadge(host: host, ok: ok) }
                 Spacer()

@@ -18,7 +18,7 @@ struct MenuPanel: View {
                     .foregroundStyle(connected ? Color.green : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(vpn.status.profileName ?? vpn.current.name).font(.headline)
-                    Text(vpn.statusLine).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(vpn.statusLine).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Toggle("VPN", isOn: Binding(get: { vpn.busy }, set: { $0 ? vpn.connect() : vpn.disconnect() }))
