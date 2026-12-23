@@ -10,6 +10,46 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        // taller than a small screen (861 pt on a 13" MacBook Air), so it scrolls there, all but the connection
+        ScrollView { content }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    Divider()
+                    connection.padding()
+                }
+                .background(.bar)
+            }
+            .frame(width: 540)
+            .frame(minHeight: 400)
+    }
+
+    private var connection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            KillSwitchPauseBanner()
+            CertExpiryWarning()
+
+            if let cert = vpn.shownStatus.untrustedCert, !vpn.busy {
+                CertificatePrompt(sha256: cert)
+            }
+
+            HStack {
+                if vpn.status.state == .connecting || vpn.status.state == .disconnecting { ProgressView().controlSize(.small) }
+                Text(vpn.statusLine).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).help(vpn.shownStatus.message)
+                if let ok = vpn.status.reachable, let host = vpn.sessionProfile?.healthCheck { HealthBadge(host: host, ok: ok) }
+                Spacer()
+                if vpn.busy {
+                    Button("Disconnect") { vpn.disconnect() }.disabled(vpn.status.state == .disconnecting)
+                } else {
+                    // no .defaultAction: Return while typing in a field above would connect
+                    Button("Connect") { vpn.connect() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!vpn.canConnect)
+                }
+            }
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             HelperNotice()
 
@@ -35,27 +75,6 @@ struct ContentView: View {
 
             ProfileForm(p: vpn.currentBinding, passwordSaved: vpn.savedPasswords.contains(vpn.selectedID)).disabled(vpn.busy)
 
-            KillSwitchPauseBanner()
-            CertExpiryWarning()
-
-            if let cert = vpn.status.untrustedCert, vpn.status.state == .disconnected {
-                CertificatePrompt(sha256: cert)
-            }
-
-            HStack {
-                if vpn.status.state == .connecting || vpn.status.state == .disconnecting { ProgressView().controlSize(.small) }
-                Text(vpn.statusLine).foregroundStyle(.secondary).lineLimit(2)
-                if let ok = vpn.status.reachable, let host = vpn.sessionProfile?.healthCheck { HealthBadge(host: host, ok: ok) }
-                Spacer()
-                if vpn.busy {
-                    Button("Disconnect") { vpn.disconnect() }.disabled(vpn.status.state == .disconnecting)
-                } else {
-                    Button("Connect") { vpn.connect() }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!vpn.canConnect)
-                }
-            }
-
             if vpn.status.state == .connected { TrafficView() }
 
             LogView()
@@ -80,7 +99,6 @@ struct ContentView: View {
             .font(.callout)
         }
         .padding()
-        .frame(width: 540)
     }
 }
 

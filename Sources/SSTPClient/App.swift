@@ -12,6 +12,7 @@ struct SSTPClientApp: App {
             MainView().environmentObject(vpn).environmentObject(vpn.traffic).environmentObject(updates)
         }
         .windowResizability(.contentSize)
+        .defaultSize(width: 820, height: 740)
         .commands { AppCommands(vpn: vpn) { updates.check() } }
 
         // for the classic look; the View menu opens them, so not the Window menu too
