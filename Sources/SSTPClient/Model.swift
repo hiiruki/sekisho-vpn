@@ -75,8 +75,18 @@ final class VPNModel: ObservableObject {
     @Published var helperReachable = false
     @Published var helperOutdated = false
     @Published var installError: String?
+    @Published var tests: [ServerTest] = [] // of the selected profile
+    @Published var tester: Tunnel?
+    var testing: Bool { tester != nil }
     @Published var profiles: [Profile] { didSet { saveProfiles(old: oldValue) } }
-    @Published var selectedID: UUID { didSet { defaults.set(selectedID.uuidString, forKey: "selectedProfile") } }
+    @Published var selectedID: UUID {
+        didSet {
+            defaults.set(selectedID.uuidString, forKey: "selectedProfile")
+            guard selectedID != oldValue else { return }
+            stopTest()
+            tests = []
+        }
+    }
     /// Profiles with a password in the Keychain. It is read only on connect: after an update macOS asks for access first,
     /// and asking at launch held back the window.
     @Published private(set) var savedPasswords: Set<UUID> = []
@@ -420,10 +430,28 @@ final class VPNModel: ObservableObject {
     }
 
     func connect() {
+        stopTest()
+        withCredentials(current, button: String(localized: "Connect")) { [weak self] in
+            self?.link.send(Request(.connect, profile: $0))
+        }
+    }
+
+    /// Passes on the profile with its password (from the Keychain, or asked for) and one-time code; not at all when
+    /// one is refused or cancelled, or something connected meanwhile. `button` names the action in the question.
+    func withCredentials(_ p: Profile, button: String, then use: @escaping (Profile) -> Void) {
         guard !readingPassword else { return } // macOS is still asking about the last one
         installError = nil
-        let p = current
-        guard p.savePassword, p.password.isEmpty, savedPasswords.contains(p.id) else { return connect(p) }
+        func ask(_ p: Profile) {
+            var p = p
+            p.server = p.server.trimmingCharacters(in: .whitespaces)
+            if !p.savePassword || p.askCode {
+                guard let entered = askCredentials(p, button: button) else { return }
+                if !p.savePassword { p.password = entered.password }
+                p.password += entered.code // RADIUS OTP: the code follows the password
+            }
+            use(p)
+        }
+        guard p.savePassword, p.password.isEmpty, savedPasswords.contains(p.id) else { return ask(p) }
         readingPassword = true
         Task {
             // off the main thread: the window must not freeze while macOS asks for access
@@ -434,26 +462,15 @@ final class VPNModel: ObservableObject {
             case .success(let password):
                 var p = p
                 p.password = password ?? ""
-                connect(p)
+                ask(p)
             case .failure:
                 installError = String(localized: "macOS did not allow Sekisho to read the saved password. Connect again and choose Always Allow, or type the password again.")
             }
         }
     }
 
-    private func connect(_ profile: Profile) {
-        var p = profile
-        p.server = p.server.trimmingCharacters(in: .whitespaces)
-        if !p.savePassword || p.askCode {
-            guard let entered = askCredentials(p) else { return }
-            if !p.savePassword { p.password = entered.password }
-            p.password += entered.code // RADIUS OTP: the code follows the password
-        }
-        link.send(Request(.connect, profile: p))
-    }
-
     /// The password (when not remembered) and the one-time code, asked right before connecting; nil when cancelled.
-    private func askCredentials(_ p: Profile) -> (password: String, code: String)? {
+    private func askCredentials(_ p: Profile, button: String) -> (password: String, code: String)? {
         let pass = NSSecureTextField(), code = NSTextField()
         pass.placeholderString = String(localized: "Password")
         code.placeholderString = String(localized: "One-time code")
@@ -467,7 +484,7 @@ final class VPNModel: ObservableObject {
         a.messageText = String(localized: "Connect to “\(p.name)”")
         a.informativeText = p.askCode ? String(localized: "The code is sent right after the password, so an automatic reconnect cannot reuse it.") : ""
         a.accessoryView = stack
-        a.addButton(withTitle: String(localized: "Connect"))
+        a.addButton(withTitle: button)
         a.addButton(withTitle: String(localized: "Cancel"))
         a.window.initialFirstResponder = fields.first
         NSApp.activate(ignoringOtherApps: true)
@@ -791,6 +808,9 @@ final class VPNModel: ObservableObject {
 
         == Profile (password removed)
         \(String(decoding: (try? enc.encode(profile)) ?? Data(), as: UTF8.self))
+
+        == Connection test
+        \(tests.isEmpty ? "not run" : testReport)
         """
         let log = logs.joined(separator: "\n")
         saveLog("diagnostics", message: String(localized: "Contains the server, username, addresses, routes and DNS settings; no passwords.")) {

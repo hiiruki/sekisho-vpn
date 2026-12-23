@@ -1,7 +1,7 @@
 #!/bin/sh
 # End-to-end tunnel test against a local SoftEther VPN Server (SSTP + SecureNAT on 192.168.30.0/24), run by CI:
 # TLS with a pinned self-signed certificate, SSTP crypto binding, MS-CHAPv2, IPCP, utun, split-tunnel subnet and
-# hostname routes, disconnect cleanup and the session history. Needs sudo; usage: e2e.sh <SoftEther build dir>.
+# hostname routes, disconnect cleanup, the session history and Test Connection. Needs sudo; usage: e2e.sh <SoftEther build dir>.
 # Split tunnel only: a full tunnel would take the machine's own connection (and SecureNAT's) into the tunnel.
 set -eu
 SE=$1
@@ -24,6 +24,23 @@ vpncmd /ADMINHUB:DEFAULT /CMD DhcpSet /START:192.168.30.10 /END:192.168.30.200 /
   /PUSHROUTE:"10.123.0.0/255.255.0.0/192.168.30.1"
 PIN=$(openssl s_client -connect 127.0.0.1:443 </dev/null 2>/dev/null | openssl x509 -outform der | shasum -a 256 | cut -d' ' -f1)
 echo "server certificate SHA-256 $PIN"
+
+# Test Connection, as the app runs it: without root, and it stops before the network would change
+swift build --product selftest
+expect() { # <expected result> <port> <password> <pin>
+  for _ in 1 2 3; do # SoftEther now and then does not answer a login
+    result=$("$(swift build --show-bin-path)/selftest" --test-connection 127.0.0.1 "$2" test@DEFAULT "$3" "$4" || true)
+    case "$result" in "$1"*) echo "ok: $result"; return ;; esac
+    echo "  (got $result)"
+    sleep 3
+  done
+  echo "FAIL: expected $1"
+  exit 1
+}
+expect "stage=address failure=- ip=192.168.30." 443 e2e-pass "$PIN"
+expect "stage=login failure=login" 443 wrong-pass "$PIN"
+expect "stage=certificate failure=wrongPin" 443 e2e-pass "$(printf '00%.0s' $(seq 32))"
+expect "stage=port failure=refused" 4443 e2e-pass "$PIN"
 
 swift build --product sstpd
 sudo env SSTPD_SOCKET=$SOCK "$(swift build --show-bin-path)/sstpd" > /tmp/sstpd.log 2>&1 &

@@ -38,7 +38,8 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 - **Health check**: an internal host that must be reachable through the VPN; the session reconnects when it is not
 - **IPv6 leak protection** in full-tunnel mode
 - **Live logs** (copy all, export to a `.log` file), **speed** and totals, **latency** to the server, a 60-second **speed chart**, connection **duration**, **session history** (kept by the helper, so also while the app is closed; export as CSV)
-- **Diagnostics…**: one `.log` with the log, routes, DNS and interfaces for your VPN administrator (no passwords)
+- **Test Connection**: goes through server name, port, certificate, VPN session, login and address, for the main and the backup servers, and says what to check at the step that fails; without touching the Mac's network
+- **Save Report…**: one `.log` with the log, routes, DNS, interfaces and the last test for your VPN administrator (no passwords)
 - **Profile files**: export a profile as `.sekisho` (without the password) for colleagues; import or double-click to add
 - **Links** for Shortcuts, Raycast or Focus filters: `sekisho://connect?profile=Name`, `sekisho://disconnect`, `sekisho://toggle` (a link that disconnects asks first, unless you allow it once for all)
 - **Menu bar**: fixed-width ↑/↓ speed readout, its own icons for connecting and for a kill switch holding the internet, connect/disconnect per profile, **switch profiles** while connected; a **global shortcut** (⌃⌥⌘V, can be changed or turned off) toggles the VPN from any app
@@ -47,7 +48,7 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 - **Auto-connect** whenever the Mac is not on a trusted network: a trusted Wi-Fi name (needs Location permission: macOS hides Wi-Fi names otherwise) or an internal **trusted host** that answers only there (also on cable, no permission needed), with a **profile per Wi-Fi** if you like
 - **Notifications** for connected, connection lost, reconnected, disconnected and failed connections, with **Connect Again** and **Open Login Page** buttons; **launch at login**; **connect when the app starts**
 - **Updates** through Sparkle from GitHub Releases (**Settings → About**, or **Sekisho → Check for Updates…**); **Uninstall Helper…** in the Sekisho menu
-- **Liquid Glass** by default on macOS 26 and later: a sidebar with the profiles (connected for how long, or last used when; right-click to connect, switch, duplicate, export or remove; drag to reorder), the log, the session history and the current network with what auto-connect makes of it, and the connection in a floating glass bar. An update put off with Remind Me Later stays in the sidebar. Prefer everything in one window? **Settings → Appearance → Classic** (macOS 13–15 always use it)
+- **Liquid Glass** by default on macOS 26 and later: a sidebar with the profiles (connected for how long, or last used when; right-click to connect, switch, duplicate, export or remove; drag to reorder), the log, the session history, diagnostics and the current network with what auto-connect makes of it, and the connection in a floating glass bar. An update put off with Remind Me Later stays in the sidebar. Prefer everything in one window? **Settings → Appearance → Classic** (macOS 13–15 always use it)
 - **English, Bahasa Indonesia and Japanese** (follows the system language, or set it per app in System Settings → General → Language & Region)
 
 ## Install
@@ -116,7 +117,7 @@ gh attestation verify Sekisho-1.6.0.dmg --repo hiiruki/sekisho-vpn
 
 Every push to `main` and every pull request also runs `.github/workflows/e2e.yml`: a real SSTP tunnel against a
 SoftEther VPN Server on the runner (pinned certificate, crypto binding, MS-CHAPv2, routes, hostname routing, cleanup,
-session history, failover to a backup server) and the selftest, on macOS 15, 26 and 27 and on macOS 15 on Intel. The last two also build the DMG and
+session history, failover to a backup server, Test Connection) and the selftest, on macOS 15, 26 and 27 and on macOS 15 on Intel. The last two also build the DMG and
 start the universal app. GitHub no longer offers macOS 13 or 14 runners, so those are built for (minimum version 13.0) but not
 tested. What needs a real server, Wi-Fi or a person is in [docs/TESTING.md](docs/TESTING.md). Dependabot
 proposes Sparkle and GitHub Actions updates weekly. `main` and the `v*` tags are protected: signed commits only, no
@@ -201,7 +202,8 @@ flowchart LR
 
 Creating a `utun` interface, changing routes, DNS and pf all need root, so they live in `sstpd`, installed once under
 `/Library/PrivilegedHelperTools` and started by launchd. The app never runs as root. It sends `connect`/`disconnect`
-requests over a Unix socket and receives status, speeds and log lines back.
+requests over a Unix socket and receives status, speeds and log lines back. Only **Test Connection** talks to the server
+itself: it logs in, gets an address and hangs up, which needs no root because nothing on the Mac changes.
 
 ### Connecting
 

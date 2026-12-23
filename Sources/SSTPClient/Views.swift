@@ -326,12 +326,15 @@ struct TrafficView: View {
 }
 
 struct LogView: View {
+    @Environment(\.openWindow) private var openWindow
+
     var body: some View {
         VStack(spacing: 6) {
             HStack { // not the box's label: VoiceOver cannot reach buttons in there
                 Text("Log")
                 Spacer()
                 LogButtons().labelStyle(.titleOnly).controlSize(.small)
+                Button("Diagnostics") { openWindow(id: "diagnostics") }.controlSize(.small)
             }
             GroupBox { LogText().frame(height: 150) }
         }
@@ -370,8 +373,6 @@ struct LogButtons: View {
         .help("Copy All").disabled(vpn.logs.isEmpty)
         Button { vpn.exportLogs() } label: { Label("Export…", systemImage: "square.and.arrow.up") }
             .help("Export…").disabled(vpn.logs.isEmpty)
-        Button { vpn.exportDiagnostics() } label: { Label("Diagnostics…", systemImage: "stethoscope") }
-            .help("Save the log with routes, DNS and interface details for your VPN administrator")
     }
 }
 

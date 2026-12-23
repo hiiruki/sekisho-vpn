@@ -30,6 +30,11 @@ struct SSTPClientApp: App {
             }
         }
 
+        Window("Diagnostics", id: "diagnostics") {
+            DiagnosticsView().environmentObject(vpn).frame(minWidth: 480, minHeight: 360)
+        }
+        .defaultSize(width: 520, height: 600)
+
         Settings { SettingsView { updates.check() }.environmentObject(vpn) }
 
         // a panel, not an NSMenu: the menu would be rebuilt every second (live speeds) and jump while open

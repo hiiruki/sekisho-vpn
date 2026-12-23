@@ -10,23 +10,25 @@ struct MainView: View {
     }
 }
 
-/// Profiles, the log and the session history in the sidebar, the selected one next to it, and the connection in a glass
-/// bar floating below.
+/// What the main window shows instead of the selected profile. The classic look has a window for the last two.
+enum Pane: String { case log, history, diagnostics }
+
+/// Profiles, the log, the session history and diagnostics in the sidebar, the selected one next to it, and the
+/// connection in a glass bar floating below.
 @available(macOS 26, *)
 struct GlassView: View {
     @EnvironmentObject var vpn: VPNModel
-    @SceneStorage("activity") private var activity: Activity? // nil: the selected profile
+    @AppStorage("pane") private var pane: Pane? // nil: the selected profile. The View menu sets it too
 
-    private enum Activity: String { case log, history } // of all profiles
-    private enum Item: Hashable { case profile(UUID), activity(Activity) }
+    private enum Item: Hashable { case profile(UUID), pane(Pane) }
 
     private var selection: Binding<Item?> {
-        Binding(get: { activity.map(Item.activity) ?? .profile(vpn.selectedID) }, set: {
+        Binding(get: { pane.map(Item.pane) ?? .profile(vpn.selectedID) }, set: {
             switch $0 {
             case .profile(let id):
-                activity = nil
+                pane = nil
                 vpn.selectedID = id
-            case .activity(let a): activity = a
+            case .pane(let p): pane = p
             case nil: break
             }
         })
@@ -47,11 +49,12 @@ struct GlassView: View {
                     .onMove { vpn.profiles.move(fromOffsets: $0, toOffset: $1) }
                 }
                 Section("Activity") {
-                    Label("Log", systemImage: "text.alignleft").tag(Item.activity(.log))
-                    Label("Session History", systemImage: "clock.arrow.circlepath").tag(Item.activity(.history))
+                    Label("Log", systemImage: "text.alignleft").tag(Item.pane(.log))
+                    Label("Session History", systemImage: "clock.arrow.circlepath").tag(Item.pane(.history))
+                    Label("Diagnostics", systemImage: "stethoscope").tag(Item.pane(.diagnostics))
                 }
             }
-            .onChange(of: vpn.profiles.count) { old, new in if new > old { activity = nil } } // show the added profile
+            .onChange(of: vpn.profiles.count) { old, new in if new > old { pane = nil } } // show the added profile
             .safeAreaBar(edge: .bottom) { SidebarFooter().padding(.horizontal, 16).padding(.vertical, 12) }
             .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
             .toolbar {
@@ -60,9 +63,10 @@ struct GlassView: View {
             }
         } detail: {
             Group {
-                switch activity {
+                switch pane {
                 case .log: LogText().contentMargins(12, for: .scrollContent).navigationTitle("Log")
                 case .history: HistoryTable().navigationTitle("Session History").navigationSubtitle(vpn.historySummary)
+                case .diagnostics: DiagnosticsView().navigationTitle("Diagnostics")
                 case nil: form.navigationTitle(vpn.current.name.isEmpty ? vpn.current.server : vpn.current.name)
                 }
             }
@@ -76,7 +80,7 @@ struct GlassView: View {
     private func row(_ p: Profile) -> some View {
         let running = vpn.busy && vpn.sessionProfile?.id == p.id
         let active = running && vpn.status.state == .connected
-        let selected = activity == nil && p.id == vpn.selectedID
+        let selected = pane == nil && p.id == vpn.selectedID
         return Label {
             VStack(alignment: .leading) {
                 Text(p.name.isEmpty ? p.server : p.name)
@@ -138,9 +142,10 @@ struct GlassView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup {
-            switch activity {
+            switch pane {
             case .log: LogButtons()
             case .history: HistoryButtons()
+            case .diagnostics: EmptyView()
             case nil:
                 Menu {
                     Button("Import Profile…") { vpn.importProfile() }
