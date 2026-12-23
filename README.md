@@ -17,7 +17,7 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 <p align="center">
   <img src="docs/images/menu-bar.png" width="300" alt="Sekisho menu bar panel: connection status, speeds, duration, latency, health check and Switch to">
 </p>
-<p align="center"><sub>Sample data: <code>vpn.hiiruki.moe</code> in split tunnel, with a health check on an internal host.</sub></p>
+<p align="center"><sub>All screenshots show sample data.</sub></p>
 
 | | |
 |---|---|
@@ -25,6 +25,59 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 | Helper | `moe.hiiruki.sekisho.helper` (launchd, root) |
 | Version | [SemVer](https://semver.org/) from git (`scripts/version.sh`): `1.3.0` exactly at the `v1.3.0` tag; after it, the next version as a pre-release, e.g. `1.4.0-dev.2+abc1234` two commits later, `.dirty` with uncommitted changes; build number = commit count |
 | Icon | drawn by `scripts/make-art.swift` in the macOS 27 Liquid Glass look: a glass shield (VPN) holding a checkpoint gate with a keyhole |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Test Connection</b><br>
+      Every step up to the login and the address, for the main and the backup servers, with what to check where it fails.<br><br>
+      <img src="docs/images/diagnostics.png" alt="Diagnostics: all six steps passed for vpn.hiiruki.moe, with the server's address, certificate expiry and assigned VPN address; the backup server failed at the port, with the advice to check the address and the port">
+    </td>
+    <td width="50%" valign="top">
+      <b>Kill switch</b><br>
+      Blocks the internet until the VPN is back, and can be paused for two minutes when a café or hotel Wi-Fi wants a login page.<br><br>
+      <img src="docs/images/kill-switch.png" alt="Kill switch on while reconnecting on a café Wi-Fi: the bar says why the server cannot be reached and offers Open Login Page, which pauses the kill switch for two minutes">
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>Certificate pinning</b><br>
+      For servers macOS does not trust: compare the fingerprint once, and any other certificate is refused from then on.<br><br>
+      <img src="docs/images/certificate.png" alt="A certificate macOS does not trust: its SHA-256 fingerprint, when to trust it, and the button Trust This Certificate and Connect">
+    </td>
+    <td valign="top">
+      <b>Split tunnel</b><br>
+      Only the subnets, hosts and DNS domains you list go through the VPN, or the routes the server hands out.<br><br>
+      <img src="docs/images/split-tunnel.png" alt="Routing settings of a profile: split tunnel for 10.10.0.0/16 and intranet.hiiruki.moe, routes from the server, DNS domains, bypass and kill switch, with a backup server above them">
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>Session history</b><br>
+      Every session with its traffic and how it ended, kept while the app is closed too; exports as CSV.<br><br>
+      <img src="docs/images/history.png" alt="Session history: start, profile, duration, traffic and how each session ended, with Export CSV and Clear History">
+    </td>
+    <td valign="top">
+      <b>English, Bahasa Indonesia, 日本語</b><br>
+      Follows the system language, or a language of its own.<br><br>
+      <img src="docs/images/japanese.png" alt="The main window in Japanese, connected, with speeds, chart and this month's traffic">
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>Auto-connect</b><br>
+      Connects on every network you do not trust, told apart by Wi-Fi name or by an internal host that answers only at the office.<br><br>
+      <img src="docs/images/settings.png" alt="Settings: Liquid Glass or Classic, launch at login, the global shortcut, and auto-connect with trusted Wi-Fi names and a trusted host">
+    </td>
+    <td valign="top">
+      <b>Classic look</b><br>
+      Everything in one window: on macOS 13–15, and on newer ones if you prefer it. Here in light mode.<br><br>
+      <img src="docs/images/classic.png" alt="The classic window in light mode: the profile's settings, speeds and chart in one column, with the connection and Disconnect at the bottom">
+    </td>
+  </tr>
+</table>
 
 ## Features
 
