@@ -5,12 +5,11 @@ import Sparkle
 struct SSTPClientApp: App {
     @StateObject private var vpn = VPNModel.shared
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    // feed and EdDSA key come from Info.plist (SUFeedURL, SUPublicEDKey: scripts/build-app.sh)
-    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    @StateObject private var updates = Updates()
 
     var body: some Scene {
         Window("Sekisho", id: "main") {
-            MainView().environmentObject(vpn)
+            MainView().environmentObject(vpn).environmentObject(updates)
         }
         .windowResizability(.contentSize)
 
@@ -25,13 +24,13 @@ struct SSTPClientApp: App {
             }
             CommandGroup(replacing: .appInfo) {
                 Button("About Sekisho") { showAbout() }
-                Button("Check for Updates…") { updater.checkForUpdates(nil) }
+                Button("Check for Updates…") { updates.check() }
                 Divider()
                 Button("Uninstall Helper…") { vpn.uninstallHelper() }.disabled(!vpn.helperReachable)
             }
         }
 
-        Settings { SettingsView { updater.checkForUpdates(nil) }.environmentObject(vpn) }
+        Settings { SettingsView { updates.check() }.environmentObject(vpn) }
 
         // a panel, not an NSMenu: the menu would be rebuilt every second (live speeds) and jump while open
         MenuBarExtra {
@@ -51,6 +50,27 @@ struct SSTPClientApp: App {
             }
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Sparkle's updater. Feed and EdDSA key come from Info.plist (SUFeedURL, SUPublicEDKey: scripts/build-app.sh).
+@MainActor
+final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
+    /// Found but not installed ("Remind Me Later" keeps it); nil when up to date or skipped.
+    @Published private(set) var available: String?
+    private var controller: SPUStandardUpdaterController!
+
+    override init() {
+        super.init()
+        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+    }
+
+    func check() { controller.checkForUpdates(nil) }
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { available = item.displayVersionString }
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) { available = nil }
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
+        if choice == .skip { available = nil }
     }
 }
 
