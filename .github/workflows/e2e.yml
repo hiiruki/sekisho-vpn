@@ -48,7 +48,10 @@ jobs:
         run: |
           # the app needs the macOS 26 SDK or later; Xcode 16 is the default on macOS 15
           [ "${{ matrix.os }}" = xcode-27 ] || export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-          scripts/check.sh # on Intel arm64 is cross-compiled and x86_64 native: the slice Intel Macs run
+          scripts/check.sh & check=$! # on Intel arm64 is cross-compiled and x86_64 native: the slice Intel Macs run
+          # now and then it hangs on Intel, and a job that runs into its time limit keeps no log: show what hangs and fail
+          (sleep 720; echo "::error::check.sh hangs"; ps -axo pid,ppid,stat,etime,command; kill -9 $check) &
+          wait $check
 
       - name: Helper log
         if: failure()
