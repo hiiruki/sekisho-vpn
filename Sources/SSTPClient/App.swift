@@ -9,7 +9,7 @@ struct SSTPClientApp: App {
 
     var body: some Scene {
         Window("Sekisho", id: "main") {
-            MainView().environmentObject(vpn).environmentObject(updates)
+            MainView().environmentObject(vpn).environmentObject(vpn.traffic).environmentObject(updates)
         }
         .windowResizability(.contentSize)
 
@@ -34,11 +34,10 @@ struct SSTPClientApp: App {
 
         // a panel, not an NSMenu: the menu would be rebuilt every second (live speeds) and jump while open
         MenuBarExtra {
-            MenuPanel().environmentObject(vpn)
+            MenuPanel().environmentObject(vpn).environmentObject(vpn.traffic)
         } label: {
             if vpn.status.state == .connected {
-                Image(nsImage: menuBarSpeedImage(rx: vpn.status.rxRate, tx: vpn.status.txRate))
-                    .accessibilityLabel(Text("VPN connected, down \(speed(vpn.status.rxRate)), up \(speed(vpn.status.txRate))"))
+                MenuBarSpeed(rates: vpn.traffic.menuBar)
             } else if vpn.killSwitchHolding {
                 Image(systemName: "exclamationmark.shield.fill") // internet blocked until the VPN is back
                     .accessibilityLabel(Text("VPN reconnecting; the kill switch blocks the internet"))
@@ -50,6 +49,15 @@ struct SSTPClientApp: App {
             }
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct MenuBarSpeed: View {
+    @ObservedObject var rates: MenuBarRates
+
+    var body: some View {
+        Image(nsImage: menuBarSpeedImage(rx: rates.now.rx, tx: rates.now.tx))
+            .accessibilityLabel(Text("VPN connected, down \(speed(rates.now.rx)), up \(speed(rates.now.tx))"))
     }
 }
 

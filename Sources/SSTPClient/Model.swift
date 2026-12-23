@@ -12,6 +12,46 @@ struct Sample: Identifiable {
     let rx: Double, tx: Double
 }
 
+/// The speeds in the menu bar. macOS redraws the item on every display each time its view is evaluated, so they change
+/// only when they would look different.
+@MainActor
+final class MenuBarRates: ObservableObject {
+    @Published private(set) var now = (rx: 0.0, tx: 0.0)
+
+    func show(rx: Double, tx: Double) {
+        if compactRate(rx) != compactRate(now.rx) || compactRate(tx) != compactRate(now.tx) { now = (rx, tx) }
+    }
+}
+
+/// The numbers that change every second while connected, apart from the model: only the few views that show them
+/// follow this, instead of the whole window being laid out again each second.
+@MainActor
+final class Traffic: ObservableObject {
+    struct Now {
+        var rxRate = 0.0, txRate = 0.0
+        var rxBytes: UInt64 = 0, txBytes: UInt64 = 0
+        var latency: Double?
+        var history: [Sample] = [] // last 60 s of speeds
+    }
+
+    @Published private(set) var now = Now()
+    let menuBar = MenuBarRates()
+    private var sampleID = 0
+
+    /// Takes the numbers out of `s`; what is left changes only when something happens.
+    func take(from s: inout Status) {
+        if s.state == .connected {
+            sampleID += 1
+            now = Now(rxRate: s.rxRate, txRate: s.txRate, rxBytes: s.rxBytes, txBytes: s.txBytes, latency: s.latency,
+                      history: now.history.suffix(59) + [Sample(id: sampleID, rx: s.rxRate, tx: s.txRate)])
+        } else if !now.history.isEmpty {
+            now = Now()
+        }
+        menuBar.show(rx: s.rxRate, tx: s.txRate)
+        (s.rxRate, s.txRate, s.rxBytes, s.txBytes, s.latency) = (0, 0, 0, 0, nil)
+    }
+}
+
 /// Shows banners even while our window is frontmost, and runs the buttons on them.
 final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationPresenter()
@@ -28,9 +68,10 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
 @MainActor
 final class VPNModel: ObservableObject {
     static let shared = VPNModel() // one model for the app and the delegate that receives links
-    @Published var status = Status()
+    @Published var status = Status() // without speeds, totals and latency: those are in `traffic`
+    let traffic = Traffic()
+    private var lastStatus = Status() // complete, for the report
     @Published var logs: [String] = []
-    @Published var history: [Sample] = [] // last 60 s of speeds
     @Published var helperReachable = false
     @Published var helperOutdated = false
     @Published var installError: String?
@@ -76,7 +117,6 @@ final class VPNModel: ObservableObject {
     private var dropped = false // the last connection fell over on its own; the next "connected" is a reconnect
     private var certWarned = false
     private var autoConnectPending: Bool
-    private var sampleID = 0
     private let network = NetworkWatcher()
     private var handledNetwork: String? // auto-connect acts once per network, so a manual disconnect sticks
     private var hotKey: HotKey?
@@ -232,23 +272,29 @@ final class VPNModel: ObservableObject {
     // MARK: daemon events
 
     private func apply(_ e: Event?) {
-        helperReachable = e != nil
+        // events come every second; publishing a value that did not change would lay out everything again
+        if helperReachable != (e != nil) { helperReachable = e != nil }
         guard let e else {
-            status = Status()
+            var none = Status()
+            traffic.take(from: &none)
+            if status != none { status = none }
+            lastStatus = none
             replaceLogs = true
             seenStatus = false
-            helperOutdated = false
+            if helperOutdated { helperOutdated = false }
             return
         }
-        helperOutdated = e.v != protocolVersion
+        if helperOutdated != (e.v != protocolVersion) { helperOutdated = e.v != protocolVersion }
         if helperOutdated, !offeredHelperUpdate {
             offeredHelperUpdate = true
             DispatchQueue.main.async { self.offerHelperUpdate() } // a modal alert, so not from inside event handling
         }
-        if let s = e.status {
+        if var s = e.status {
+            lastStatus = s
+            traffic.take(from: &s)
             if seenStatus { notifyTransition(from: status, to: s) }
             seenStatus = true
-            status = s
+            if status != s { status = s }
             // Always pin with no pin yet: the certificate macOS just trusted becomes the only one accepted (first use)
             if s.state == .connected, let fp = s.serverCert,
                let i = profiles.firstIndex(where: { $0.name == s.profileName && $0.alwaysPin && $0.pin(for: s.server) == nil }) {
@@ -259,13 +305,6 @@ final class VPNModel: ObservableObject {
                 notify(w, certAdvice, id: "cert")
             } else if s.state == .disconnected {
                 certWarned = false
-            }
-            if s.state == .connected {
-                sampleID += 1
-                history.append(Sample(id: sampleID, rx: s.rxRate, tx: s.txRate))
-                if history.count > 60 { history.removeFirst(history.count - 60) }
-            } else {
-                history.removeAll()
             }
             if autoConnectPending {
                 autoConnectPending = false
@@ -742,7 +781,7 @@ final class VPNModel: ObservableObject {
         Helper: \(helperReachable ? (helperOutdated ? "outdated" : "running") : "not running")
 
         == Status
-        \(String(decoding: (try? enc.encode(status)) ?? Data(), as: UTF8.self))
+        \(String(decoding: (try? enc.encode(lastStatus)) ?? Data(), as: UTF8.self))
 
         == Profile (password removed)
         \(String(decoding: (try? enc.encode(profile)) ?? Data(), as: UTF8.self))

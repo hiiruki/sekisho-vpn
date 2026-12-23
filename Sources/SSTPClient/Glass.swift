@@ -82,7 +82,7 @@ struct GlassView: View {
                 Text(p.name.isEmpty ? p.server : p.name)
                 Group {
                     if active, let since = vpn.status.since {
-                        Text("Connected — \(duration(since: since))").monospacedDigit()
+                        ConnectedTime(since: since)
                     } else if running {
                         Text(vpn.statusLine)
                     } else if let last = vpn.sessions.first(where: { $0.profile == p.name }) { // newest first

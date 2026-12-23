@@ -4,6 +4,7 @@ import SSTPKit
 /// Menu bar panel: live status and speeds, one switch to connect/disconnect.
 struct MenuPanel: View {
     @EnvironmentObject var vpn: VPNModel
+    @EnvironmentObject var traffic: Traffic
     @Environment(\.openWindow) private var openWindow
 
     private var connected: Bool { vpn.status.state == .connected }
@@ -33,12 +34,14 @@ struct MenuPanel: View {
             if connected {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                     GridRow {
-                        Label(speed(vpn.status.rxRate), systemImage: "arrow.down").foregroundStyle(.blue)
-                        Text(bytes(Double(vpn.status.rxBytes))).foregroundStyle(.secondary)
+                        Note(Text(speed(traffic.now.rxRate)), "arrow.down", .blue)
+                            .accessibilityLabel(Text("Download \(speed(traffic.now.rxRate)), \(bytes(Double(traffic.now.rxBytes))) this session"))
+                        Text(bytes(Double(traffic.now.rxBytes))).foregroundStyle(.secondary).accessibilityHidden(true)
                     }
                     GridRow {
-                        Label(speed(vpn.status.txRate), systemImage: "arrow.up").foregroundStyle(.green)
-                        Text(bytes(Double(vpn.status.txBytes))).foregroundStyle(.secondary)
+                        Note(Text(speed(traffic.now.txRate)), "arrow.up", .green)
+                            .accessibilityLabel(Text("Upload \(speed(traffic.now.txRate)), \(bytes(Double(traffic.now.txBytes))) this session"))
+                        Text(bytes(Double(traffic.now.txBytes))).foregroundStyle(.secondary).accessibilityHidden(true)
                     }
                     if let since = vpn.status.since {
                         GridRow {
@@ -46,7 +49,7 @@ struct MenuPanel: View {
                             Text(vpn.status.localIP ?? "").foregroundStyle(.secondary)
                         }
                     }
-                    if let ms = vpn.status.latency {
+                    if let ms = traffic.now.latency {
                         GridRow {
                             Label(latency(ms), systemImage: "stopwatch")
                             Text("latency").foregroundStyle(.secondary)

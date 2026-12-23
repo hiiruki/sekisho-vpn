@@ -84,6 +84,19 @@ struct ContentView: View {
     }
 }
 
+/// Text in the normal colour next to a coloured symbol: green, orange or blue text is hard to read on white.
+struct Note: View {
+    let text: Text
+    let symbol: String
+    let color: Color
+
+    init(_ text: Text, _ symbol: String, _ color: Color) { (self.text, self.symbol, self.color) = (text, symbol, color) }
+
+    var body: some View {
+        Label { text } icon: { Image(systemName: symbol).foregroundStyle(color) }
+    }
+}
+
 /// Installing or updating the root helper, and what went wrong with it.
 struct HelperNotice: View {
     @EnvironmentObject var vpn: VPNModel
@@ -98,7 +111,9 @@ struct HelperNotice: View {
                 Button(vpn.helperOutdated ? "Update Helper…" : "Install Helper…") { vpn.installHelper() }
             }
         }
-        if let e = vpn.installError { Text(e).font(.caption).foregroundStyle(.red) }
+        if let e = vpn.installError {
+            Note(Text(e), "exclamationmark.triangle.fill", .red).font(.caption).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -126,14 +141,15 @@ struct AutoConnectOptions: View {
             TextField("Trusted host", text: $vpn.trustedHost, prompt: Text("or an internal host, e.g. intranet.hiiruki.moe"))
                 .help("A host that answers only on the company's own network. When it is reachable without the VPN, you are there and Sekisho does not connect. Works on cable and without Location permission.")
             if let reachable = vpn.trustedHostReachable, let host = parseHostPort(vpn.trustedHost)?.host {
-                Label(reachable ? "\(host) answers without the VPN: on the trusted network"
-                                : "\(host) does not answer without the VPN: not on the trusted network",
-                      systemImage: reachable ? "checkmark.circle" : "network")
-                    .font(.caption).foregroundStyle(reachable ? .green : .secondary)
+                Note(reachable ? Text("\(host) answers without the VPN: on the trusted network")
+                               : Text("\(host) does not answer without the VPN: not on the trusted network"),
+                     reachable ? "checkmark.circle" : "network", reachable ? .green : .secondary)
+                    .font(.caption)
             }
             if vpn.wifiNameHidden, parseHostPort(vpn.trustedHost) == nil {
-                Text("macOS hides the Wi-Fi name, so this network is skipped. Allow Sekisho in System Settings → Privacy & Security → Location Services.")
-                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                Note(Text("macOS hides the Wi-Fi name, so this network is skipped. Allow Sekisho in System Settings → Privacy & Security → Location Services."),
+                     "exclamationmark.triangle.fill", .orange)
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -248,30 +264,47 @@ struct CertificatePrompt: View {
     }
 }
 
+/// Ticks with the speeds, so it never differs from the duration next to them.
+struct ConnectedTime: View {
+    @EnvironmentObject var traffic: Traffic
+    let since: Double
+
+    var body: some View { Text("Connected — \(duration(since: since))").monospacedDigit() }
+}
+
 struct TrafficView: View {
     @EnvironmentObject var vpn: VPNModel
+    @EnvironmentObject var traffic: Traffic
 
     private var timeRange: ClosedRange<Int> {
-        let last = vpn.history.last?.id ?? 1
-        return last - max(vpn.history.count - 1, 1)...last
+        let last = traffic.now.history.last?.id ?? 1
+        return last - max(traffic.now.history.count - 1, 1)...last
     }
 
     var body: some View {
+        let now = traffic.now
+        let down = speed(now.rxRate), downTotal = bytes(Double(now.rxBytes)), up = speed(now.txRate), upTotal = bytes(Double(now.txBytes))
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 18) {
-                Label("\(speed(vpn.status.rxRate))  (\(bytes(Double(vpn.status.rxBytes))))", systemImage: "arrow.down.circle")
-                    .foregroundStyle(.blue)
-                Label("\(speed(vpn.status.txRate))  (\(bytes(Double(vpn.status.txBytes))))", systemImage: "arrow.up.circle")
-                    .foregroundStyle(.green)
+                Note(Text(verbatim: "\(down)  (\(downTotal))"), "arrow.down.circle", .blue)
+                    .help("Current speed (total this session)")
+                    .accessibilityLabel(Text("Download \(down), \(downTotal) this session"))
+                Note(Text(verbatim: "\(up)  (\(upTotal))"), "arrow.up.circle", .green)
+                    .help("Current speed (total this session)")
+                    .accessibilityLabel(Text("Upload \(up), \(upTotal) this session"))
                 Spacer()
-                if let ms = vpn.status.latency { Label(latency(ms), systemImage: "stopwatch").help("Round trip to the VPN server") }
-                if let since = vpn.status.since { Label(duration(since: since), systemImage: "clock") }
+                if let ms = now.latency {
+                    Label(latency(ms), systemImage: "stopwatch").help("Round trip to the VPN server")
+                        .accessibilityLabel(Text("Latency \(latency(ms))"))
+                }
+                if let since = vpn.status.since {
+                    Label(duration(since: since), systemImage: "clock").accessibilityLabel(Text("Connected — \(duration(since: since))"))
+                }
             }
             .monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.8)
-            .help("Current speed (total this session)")
 
-            Chart(vpn.history) { s in
+            Chart(now.history) { s in
                 LineMark(x: .value("Time", s.id), y: .value("Speed", s.rx), series: .value("Direction", "Download"))
                     .foregroundStyle(.blue)
                 LineMark(x: .value("Time", s.id), y: .value("Speed", s.tx), series: .value("Direction", "Upload"))
@@ -292,14 +325,13 @@ struct TrafficView: View {
 
 struct LogView: View {
     var body: some View {
-        GroupBox {
-            LogText().frame(height: 150)
-        } label: {
-            HStack {
+        VStack(spacing: 6) {
+            HStack { // not the box's label: VoiceOver cannot reach buttons in there
                 Text("Log")
                 Spacer()
                 LogButtons().labelStyle(.titleOnly).controlSize(.small)
             }
+            GroupBox { LogText().frame(height: 150) }
         }
     }
 }
@@ -397,10 +429,10 @@ struct HealthBadge: View {
     let ok: Bool
 
     var body: some View {
-        Label(host, systemImage: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-            .foregroundStyle(ok ? .green : .red)
+        Note(Text(host), ok ? "checkmark.circle.fill" : "xmark.octagon.fill", ok ? .green : .red)
             .lineLimit(1)
             .help(ok ? "Reachable through the VPN" : "Not reachable through the VPN")
+            .accessibilityValue(ok ? Text("Reachable through the VPN") : Text("Not reachable through the VPN"))
     }
 }
 
@@ -410,9 +442,9 @@ struct KillSwitchPauseBanner: View {
 
     var body: some View {
         if let until = vpn.status.killSwitchPausedUntil {
-            Label("Kill switch paused until \(Date(timeIntervalSince1970: until).formatted(date: .omitted, time: .shortened)) for the network login page",
-                  systemImage: "pause.circle")
-                .font(.caption).foregroundStyle(.orange)
+            Note(Text("Kill switch paused until \(Date(timeIntervalSince1970: until).formatted(date: .omitted, time: .shortened)) for the network login page"),
+                 "pause.circle.fill", .orange)
+                .font(.caption)
         } else if vpn.killSwitchHolding {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Can't reach the VPN server. If this Wi-Fi needs a login page (hotel, café), the kill switch is blocking it.")
@@ -429,7 +461,7 @@ struct CertExpiryWarning: View {
     var body: some View {
         if let warning = vpn.certWarning {
             VStack(alignment: .leading, spacing: 2) {
-                Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Note(Text(warning), "exclamationmark.triangle.fill", .orange)
                 Text(vpn.certAdvice).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .font(.caption)
