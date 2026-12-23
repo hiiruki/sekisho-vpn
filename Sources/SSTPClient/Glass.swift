@@ -247,9 +247,9 @@ private struct ConnectionBar: View {
                 if vpn.busy {
                     Button("Disconnect") { vpn.disconnect() }.disabled(vpn.status.state == .disconnecting)
                 } else {
+                    // no .defaultAction: Return while typing in the form would connect
                     Button("Connect") { vpn.connect() }
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
                         .disabled(!vpn.canConnect)
                 }
             }

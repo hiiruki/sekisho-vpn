@@ -338,7 +338,11 @@ final class VPNModel: ObservableObject {
         }
     }
 
-    func clearHistory() { link.send(Request(.clearHistory)) }
+    func clearHistory() {
+        guard alert(String(localized: "Clear the session history?"), String(localized: "All \(sessions.count) entries are deleted. This cannot be undone."),
+                    confirm: String(localized: "Clear History")) else { return }
+        link.send(Request(.clearHistory))
+    }
 
     private func notifyTransition(from a: Status, to b: Status) {
         guard a.state != b.state else { return }
