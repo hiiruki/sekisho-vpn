@@ -10,53 +10,110 @@ struct MainView: View {
     }
 }
 
-/// Profiles in the sidebar, the selected one (or the log) next to it, and the connection in a glass bar floating below.
+/// Profiles, the log and the session history in the sidebar, the selected one next to it, and the connection in a glass
+/// bar floating below.
 @available(macOS 26, *)
 struct GlassView: View {
     @EnvironmentObject var vpn: VPNModel
-    @Environment(\.openWindow) private var openWindow
-    @SceneStorage("showLog") private var showLog = false
+    @SceneStorage("activity") private var activity: Activity? // nil: the selected profile
+
+    private enum Activity: String { case log, history } // of all profiles
+    private enum Item: Hashable { case profile(UUID), activity(Activity) }
+
+    private var selection: Binding<Item?> {
+        Binding(get: { activity.map(Item.activity) ?? .profile(vpn.selectedID) }, set: {
+            switch $0 {
+            case .profile(let id):
+                activity = nil
+                vpn.selectedID = id
+            case .activity(let a): activity = a
+            case nil: break
+            }
+        })
+    }
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $vpn.selectedID) {
+            List(selection: selection) {
                 Section("Profiles") {
-                    ForEach(vpn.profiles) { p in row(p) }
+                    ForEach(vpn.profiles) { p in
+                        row(p).tag(Item.profile(p.id))
+                            .help(p.server)
+                            .contextMenu { actions(p) }
+                            // while connected another profile can be looked at, but not while connecting: a certificate
+                            // prompt that follows is about the selected profile
+                            .selectionDisabled(vpn.busy && vpn.status.state != .connected && p.id != vpn.selectedID)
+                    }
+                    .onMove { vpn.profiles.move(fromOffsets: $0, toOffset: $1) }
+                }
+                Section("Activity") {
+                    Label("Log", systemImage: "text.alignleft").tag(Item.activity(.log))
+                    Label("Session History", systemImage: "clock.arrow.circlepath").tag(Item.activity(.history))
                 }
             }
-            // while connected another profile can be looked at, but not while connecting: a certificate prompt that
-            // follows is about the selected profile
-            .disabled(vpn.busy && vpn.status.state != .connected)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
+            .onChange(of: vpn.profiles.count) { old, new in if new > old { activity = nil } } // show the added profile
+            .safeAreaBar(edge: .bottom) { SidebarFooter().padding(.horizontal, 16).padding(.vertical, 12) }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
             .toolbar {
                 Button { vpn.addProfile() } label: { Label("Add profile", systemImage: "plus") }
                     .help("Add profile").disabled(vpn.busy)
             }
         } detail: {
             Group {
-                if showLog { LogText().contentMargins(12, for: .scrollContent) } else { form }
+                switch activity {
+                case .log: LogText().contentMargins(12, for: .scrollContent).navigationTitle("Log")
+                case .history: HistoryTable().navigationTitle("Session History").navigationSubtitle(vpn.historySummary)
+                case nil: form.navigationTitle(vpn.current.name.isEmpty ? vpn.current.server : vpn.current.name)
+                }
             }
             .safeAreaBar(edge: .bottom) { ConnectionBar().padding([.horizontal, .bottom], 12) }
             .scrollEdgeEffectStyle(.hard, for: .bottom) // fields scrolling under the glass must not blur into its text
-            .navigationTitle(vpn.current.name.isEmpty ? vpn.current.server : vpn.current.name)
             .toolbar { toolbar }
         }
         .frame(minWidth: 780, idealWidth: 820, minHeight: 520, idealHeight: 700)
     }
 
     private func row(_ p: Profile) -> some View {
-        let active = vpn.status.state == .connected && vpn.sessionProfile?.id == p.id
+        let running = vpn.busy && vpn.sessionProfile?.id == p.id
+        let active = running && vpn.status.state == .connected
+        let selected = activity == nil && p.id == vpn.selectedID
         return Label {
             VStack(alignment: .leading) {
                 Text(p.name.isEmpty ? p.server : p.name)
-                if !p.name.isEmpty, !p.server.isEmpty { Text(p.server).font(.caption).foregroundStyle(.secondary) }
+                Group {
+                    if active, let since = vpn.status.since {
+                        Text("Connected — \(duration(since: since))").monospacedDigit()
+                    } else if running {
+                        Text(vpn.statusLine)
+                    } else if let last = vpn.sessions.first(where: { $0.profile == p.name }) { // newest first
+                        TimelineView(.everyMinute) { _ in
+                            Text("Last used \(Date(timeIntervalSince1970: last.end).formatted(.relative(presentation: .named)))")
+                        }
+                    } else if !p.name.isEmpty, !p.server.isEmpty {
+                        Text(p.server)
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             .lineLimit(1)
         } icon: {
             Image(systemName: active ? "lock.shield.fill" : "lock.shield")
-                .foregroundStyle(active && p.id != vpn.selectedID ? Color.green : Color.primary) // green is unreadable on the selection
+                .foregroundStyle(!active ? Color.secondary : selected ? Color.primary : Color.green) // green is unreadable on the selection
                 .accessibilityLabel(active ? Text("Connected") : Text("Disconnected"))
         }
+    }
+
+    @ViewBuilder private func actions(_ p: Profile) -> some View {
+        if vpn.busy, vpn.sessionProfile?.id == p.id {
+            Button("Disconnect") { vpn.disconnect() }.disabled(vpn.status.state == .disconnecting)
+        } else {
+            Button(vpn.busy ? "Switch to This Profile" : "Connect") { vpn.switchTo(p.id) }
+                .disabled(!vpn.canConnect(p) || (vpn.busy && vpn.status.state != .connected))
+        }
+        Divider()
+        Button("Duplicate Profile") { vpn.duplicateProfile(p.id) }.disabled(vpn.busy)
+        Button("Export Profile…") { vpn.exportProfile(p) }
+        Button("Remove this profile", role: .destructive) { vpn.removeProfile(p.id) }.disabled(vpn.busy || vpn.profiles.count < 2)
     }
 
     private var form: some View {
@@ -75,33 +132,73 @@ struct GlassView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Picker("View", selection: $showLog) {
-                Text("Profile").tag(false)
-                Text("Log").tag(true)
-            }
-            .pickerStyle(.segmented)
-        }
         ToolbarItemGroup {
-            if showLog {
-                LogButtons()
-            } else {
+            switch activity {
+            case .log: LogButtons()
+            case .history: HistoryButtons()
+            case nil:
                 Menu {
                     Button("Import Profile…") { vpn.importProfile() }
                     Button("Export Profile…") { vpn.exportProfile() }
+                    Button("Duplicate Profile") { vpn.duplicateProfile(vpn.selectedID) }
                     Divider()
-                    Button("Remove this profile", role: .destructive) { vpn.removeCurrentProfile() }.disabled(vpn.profiles.count < 2)
+                    Button("Remove this profile", role: .destructive) { vpn.removeProfile(vpn.selectedID) }.disabled(vpn.profiles.count < 2)
                 } label: {
                     Label("Profile actions", systemImage: "ellipsis")
                 }
-                .help("Import, export or remove a profile").disabled(vpn.busy)
+                .help("Import, export, duplicate or remove a profile").disabled(vpn.busy)
             }
         }
         ToolbarSpacer(.fixed)
-        ToolbarItemGroup {
-            Button { openWindow(id: "history") } label: { Label("Session History", systemImage: "clock.arrow.circlepath") }
-                .help("Session History")
+        ToolbarItem {
             SettingsLink { Label("Settings", systemImage: "gearshape") }.help("Settings")
+        }
+    }
+}
+
+/// An update that is waiting, and the network with what auto-connect makes of it.
+@available(macOS 26, *)
+private struct SidebarFooter: View {
+    @EnvironmentObject var vpn: VPNModel
+    @EnvironmentObject var updates: Updates
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let version = updates.available {
+                Button { updates.check() } label: {
+                    Label("Update to \(version)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered).controlSize(.large)
+            }
+            SettingsLink {
+                Label {
+                    VStack(alignment: .leading) {
+                        Text(vpn.networkName ?? String(localized: "No network"))
+                        Text(autoConnect).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                } icon: {
+                    Image(systemName: icon).foregroundStyle(.secondary).frame(width: 20)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Auto-connect settings")
+        }
+    }
+
+    private var icon: String {
+        guard vpn.networkName != nil else { return "network.slash" }
+        return vpn.currentSSID != nil || vpn.wifiNameHidden ? "wifi" : "cable.connector"
+    }
+
+    private var autoConnect: LocalizedStringKey {
+        guard vpn.autoConnectUntrusted else { return "Auto-connect off" }
+        switch vpn.onTrustedNetwork {
+        case true?: return "Trusted network"
+        case false? where vpn.networkName != nil: return "Not trusted · auto-connect on"
+        default: return "Auto-connect on"
         }
     }
 }

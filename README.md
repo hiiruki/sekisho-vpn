@@ -46,7 +46,7 @@ Command Line Tools (macOS 26 SDK or later) and Swift Package Manager are enough.
 - **Auto-connect** whenever the Mac is not on a trusted network: a trusted Wi-Fi name (needs Location permission: macOS hides Wi-Fi names otherwise) or an internal **trusted host** that answers only there (also on cable, no permission needed), with a **profile per Wi-Fi** if you like
 - **Notifications** for connected, connection lost, reconnected, disconnected and failed connections, with **Connect Again** and **Open Login Page** buttons; **launch at login**; **connect when the app starts**
 - **Updates** through Sparkle from GitHub Releases (**Settings → About**, or **Sekisho → Check for Updates…**); **Uninstall Helper…** in the Sekisho menu
-- **Liquid Glass** by default on macOS 26 and later: profiles in a sidebar, the connection in a floating glass bar. Prefer everything in one window? **Settings → Appearance → Classic** (macOS 13–15 always use it)
+- **Liquid Glass** by default on macOS 26 and later: a sidebar with the profiles (connected for how long, or last used when; right-click to connect, switch, duplicate, export or remove; drag to reorder), the log, the session history and the current network with what auto-connect makes of it, and the connection in a floating glass bar. An update put off with Remind Me Later stays in the sidebar. Prefer everything in one window? **Settings → Appearance → Classic** (macOS 13–15 always use it)
 - **English, Bahasa Indonesia and Japanese** (follows the system language, or set it per app in System Settings → General → Language & Region)
 
 ## Install

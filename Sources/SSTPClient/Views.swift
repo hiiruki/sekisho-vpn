@@ -20,7 +20,7 @@ struct ContentView: View {
                 .fullWidthMenu()
                 Button { vpn.addProfile() } label: { Label("Add profile", systemImage: "plus").labelStyle(.iconOnly) }
                     .help("Add profile")
-                Button { vpn.removeCurrentProfile() } label: { Label("Remove this profile", systemImage: "minus").labelStyle(.iconOnly) }
+                Button { vpn.removeProfile(vpn.selectedID) } label: { Label("Remove this profile", systemImage: "minus").labelStyle(.iconOnly) }
                     .help("Remove this profile").disabled(vpn.profiles.count < 2)
                 Menu {
                     Button("Import Profile…") { vpn.importProfile() }

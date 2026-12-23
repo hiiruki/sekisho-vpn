@@ -203,11 +203,30 @@ final class VPNModel: ObservableObject {
         selectedID = p.id
     }
 
-    func removeCurrentProfile() {
-        guard profiles.count > 1 else { return }
-        forgetPassword(current.id)
-        profiles.remove(at: index)
-        selectedID = profiles[0].id
+    /// A copy right below the original, without the password, like an exported profile.
+    func duplicateProfile(_ id: UUID) {
+        guard let i = profiles.firstIndex(where: { $0.id == id }) else { return }
+        var p = profiles[i]
+        p.id = UUID()
+        p.password = ""
+        let base = String(localized: "\(p.name) copy")
+        p.name = base
+        var n = 2
+        while profiles.contains(where: { $0.name == p.name }) { // sessions are matched by name
+            p.name = "\(base) \(n)"
+            n += 1
+        }
+        profiles.insert(p, at: i + 1)
+        selectedID = p.id
+    }
+
+    func removeProfile(_ id: UUID) {
+        guard profiles.count > 1, let p = profiles.first(where: { $0.id == id }),
+              alert(String(localized: "Remove “\(p.name)”?"), String(localized: "Its settings and saved password are deleted. This cannot be undone."),
+                    confirm: String(localized: "Remove")) else { return }
+        forgetPassword(id)
+        profiles.removeAll { $0.id == id }
+        if selectedID == id { selectedID = profiles[0].id }
     }
 
     // MARK: daemon events
@@ -333,7 +352,8 @@ final class VPNModel: ObservableObject {
     // MARK: actions
 
     var busy: Bool { status.state != .disconnected }
-    var canConnect: Bool { helperReachable && !helperOutdated && current.problem == nil && !readingPassword }
+    var canConnect: Bool { canConnect(current) }
+    func canConnect(_ p: Profile) -> Bool { helperReachable && !helperOutdated && p.problem == nil && !readingPassword }
 
     var statusLine: String {
         guard helperReachable else { return String(localized: "Helper not running") }
@@ -528,9 +548,9 @@ final class VPNModel: ObservableObject {
 
     static let profileType = UTType(filenameExtension: "sekisho", conformingTo: .json) ?? .json
 
-    /// Writes the selected profile as a .sekisho file for colleagues: server and settings, never the password.
-    func exportProfile() {
-        var p = current
+    /// Writes a profile (nil: the selected one) as a .sekisho file for colleagues: server and settings, never the password.
+    func exportProfile(_ profile: Profile? = nil) {
+        var p = profile ?? current
         p.password = ""
         let panel = NSSavePanel()
         panel.nameFieldStringValue = (p.name.isEmpty ? "VPN" : p.name) + ".sekisho"
@@ -602,6 +622,19 @@ final class VPNModel: ObservableObject {
     // shortcut: comma-separated, so a Wi-Fi name containing a comma cannot be trusted; switch to a list editor if that matters
     var trustedList: Set<String> {
         Set(trustedNetworks.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+    }
+
+    /// Whether auto-connect takes this network for a trusted one; nil while that is unknown.
+    var onTrustedNetwork: Bool? {
+        if let currentSSID, trustedList.contains(currentSSID) { return true }
+        if parseHostPort(trustedHost) != nil { return trustedHostReachable }
+        return wifiNameHidden ? nil : false
+    }
+
+    /// nil when offline.
+    var networkName: String? {
+        guard network.key != nil else { return nil }
+        return currentSSID ?? (network.onWiFi ? "Wi-Fi" : String(localized: "Wired network"))
     }
 
     func trustCurrentNetwork() {

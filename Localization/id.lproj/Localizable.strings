@@ -6,6 +6,7 @@
 "About Sekisho" = "Tentang Sekisho";
 "Add profile" = "Tambah profil";
 "An internal host that must accept connections through the VPN. Checked every 30 s; after 90 s unreachable the VPN reconnects (with Reconnect automatically)." = "Host internal yang harus bisa menerima koneksi lewat VPN. Dicek setiap 30 detik; jika tidak terjangkau selama 90 detik, VPN tersambung ulang (bila Sambung ulang otomatis aktif).";
+"Activity" = "Aktivitas";
 "Appearance" = "Tampilan";
 "Auto-connect" = "Sambung otomatis";
 "Can't reach the VPN server. If this Wi-Fi needs a login page (hotel, café), the kill switch is blocking it." = "Server VPN tidak terjangkau. Jika Wi-Fi ini butuh halaman login (hotel, kafe), kill switch sedang memblokirnya.";
@@ -52,7 +53,17 @@
 "Import" = "Impor";
 "Import Profile…" = "Impor Profil…";
 "Import “%@”?" = "Impor “%@”?";
-"Import, export or remove a profile" = "Impor, ekspor, atau hapus profil";
+"Import, export, duplicate or remove a profile" = "Impor, ekspor, duplikat, atau hapus profil";
+"Duplicate Profile" = "Duplikat Profil";
+"%@ copy" = "%@ salinan";
+"Update to %@" = "Perbarui ke %@";
+"No network" = "Tidak ada jaringan";
+"Wired network" = "Jaringan kabel";
+"Auto-connect settings" = "Pengaturan sambung otomatis";
+"Auto-connect off" = "Sambung otomatis mati";
+"Auto-connect on" = "Sambung otomatis aktif";
+"Trusted network" = "Jaringan tepercaya";
+"Not trusted · auto-connect on" = "Belum tepercaya · otomatis aktif";
 "Install Helper…" = "Pasang Helper…";
 "It is pinned: when the server renews it, Sekisho will refuse the new one. Ask your VPN administrator for its fingerprint." = "Sertifikat ini di-pin: saat server memperbaruinya, Sekisho akan menolak yang baru. Minta fingerprint-nya ke admin VPN.";
 "Kill switch paused until %@ for the network login page" = "Kill switch dijeda sampai %@ untuk halaman login jaringan";
@@ -115,7 +126,6 @@
 "Update Helper…" = "Perbarui Helper…";
 "Username" = "Username";
 "Version %@" = "Versi %@";
-"View" = "Tampilan";
 "VPN" = "VPN";
 "VPN address %@" = "Alamat VPN %@";
 "all DNS uses the VPN" = "semua DNS lewat VPN";
@@ -139,6 +149,11 @@
 "One-time code" = "Kode sekali pakai";
 "Connect to “%@”" = "Sambungkan ke “%@”";
 "The code is sent right after the password, so an automatic reconnect cannot reuse it." = "Kode dikirim tepat setelah password, jadi sambung ulang otomatis tidak bisa memakainya lagi.";
+"Last used %@" = "Terakhir dipakai %@";
+"Switch to This Profile" = "Pindah ke Profil Ini";
+"Remove “%@”?" = "Hapus “%@”?";
+"Its settings and saved password are deleted. This cannot be undone." = "Pengaturan dan password yang tersimpan ikut dihapus. Ini tidak bisa dibatalkan.";
+"Remove" = "Hapus";
 "Remember password" = "Ingat password";
 "saved in the Keychain" = "tersimpan di Keychain";
 "Type a new password to replace the saved one." = "Ketik password baru untuk mengganti yang tersimpan.";

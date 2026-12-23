@@ -7,6 +7,7 @@
 "About" = "情報";
 "Add profile" = "プロファイルを追加";
 "An internal host that must accept connections through the VPN. Checked every 30 s; after 90 s unreachable the VPN reconnects (with Reconnect automatically)." = "VPN 経由で接続できるべき社内ホスト。30 秒ごとに確認し、90 秒到達できなければ再接続します（自動再接続がオンの場合）。";
+"Activity" = "アクティビティ";
 "Appearance" = "外観";
 "Ask for a one-time code" = "ワンタイムコードを尋ねる";
 "Auto-connect" = "自動接続";
@@ -61,7 +62,17 @@
 "Import Profile…" = "プロファイルを読み込む…";
 "Import “%@”?" = "“%@” を読み込みますか？";
 "Import" = "読み込む";
-"Import, export or remove a profile" = "プロファイルの読み込み、書き出し、削除";
+"Import, export, duplicate or remove a profile" = "プロファイルの読み込み、書き出し、複製、削除";
+"Duplicate Profile" = "プロファイルを複製";
+"%@ copy" = "%@のコピー";
+"Update to %@" = "%@ にアップデート";
+"No network" = "ネットワークなし";
+"Wired network" = "有線ネットワーク";
+"Auto-connect settings" = "自動接続の設定";
+"Auto-connect off" = "自動接続オフ";
+"Auto-connect on" = "自動接続オン";
+"Trusted network" = "信頼済みネットワーク";
+"Not trusted · auto-connect on" = "未信頼・自動接続オン";
 "Install Helper…" = "ヘルパーをインストール…";
 "It is pinned: when the server renews it, Sekisho will refuse the new one. Ask your VPN administrator for its fingerprint." = "この証明書は固定（ピン留め）されています。サーバが更新すると Sekisho は新しい証明書を拒否します。VPN 管理者に新しいフィンガープリントを確認してください。";
 "Kill switch paused until %@ for the network login page" = "ネットワークのログインページのため、キルスイッチを %@ まで一時停止中";
@@ -88,6 +99,11 @@
 "Reachable through the VPN" = "VPN 経由で到達可能";
 "Reconnect automatically" = "自動再接続";
 "Reconnected to %@" = "%@ に再接続しました";
+"Last used %@" = "前回の使用: %@";
+"Switch to This Profile" = "このプロファイルに切り替え";
+"Remove “%@”?" = "“%@” を削除しますか?";
+"Its settings and saved password are deleted. This cannot be undone." = "設定と保存済みパスワードが削除されます。この操作は取り消せません。";
+"Remove" = "削除";
 "Remember password" = "パスワードを保存";
 "saved in the Keychain" = "キーチェーンに保存済み";
 "Type a new password to replace the saved one." = "新しいパスワードを入力すると、保存済みのものを置き換えます。";
@@ -137,7 +153,6 @@
 "Update the helper?" = "ヘルパーをアップデートしますか？";
 "Username" = "ユーザ名";
 "Version %@" = "バージョン %@";
-"View" = "表示";
 "VPN address %@" = "VPN アドレス %@";
 "VPN connected, down %@, up %@" = "VPN 接続中、受信 %@、送信 %@";
 "VPN disconnected" = "VPN 未接続";
